@@ -1,0 +1,274 @@
+// 使用 v2.2.0 内嵌的 SDK 执行打包入口，避免测试替身和宿主在事件、hooks 上有差异。
+import { existsSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { setTimeout as sleep } from 'node:timers/promises'
+
+const read = (p) => readFileSync(p, 'utf8')
+const data = (s) => 'data:text/javascript;base64,' + Buffer.from(s).toString('base64')
+const runtime = join(process.env.LUNABOX_SOURCE || '.lunabox', 'packages/backend/plugin/sdk_runtime.go')
+if (!existsSync(runtime)) {
+  throw new Error('请按 CONTRIBUTING.md 设置 LUNABOX_SOURCE，指向可信的 LunaBox v2.2.0 源码目录。')
+}
+const sdk = read(runtime).match(/const lunaboxRuntimeJS = `([^`]+)`/)?.[1]
+assert.ok(sdk, '未找到内嵌 SDK，请检查 LunaBox 源码版本。')
+const { apply } = await import(
+  data(read('plugin/main.js').replace(/"lunabox(?:\/jsx-runtime)?"/g, JSON.stringify(data(sdk))))
+)
+const locale = JSON.parse(read('plugin/locales/zh-CN.json'))
+const slots = {}
+let overlay = [],
+  settings = [],
+  tree,
+  version,
+  errors = [],
+  peak = 0,
+  store = {}
+const games = Array.from({ length: 200 }, (_, i) => ({
+  id: String(i),
+  name: '游戏' + i,
+  aliases: ['alias' + i],
+  company: '厂商' + i,
+  status: 'completed',
+  cover_url: 'cover' + i + '.jpg',
+}))
+const ctx = {
+  storage: {
+    get: (k) => store[k],
+    set: (k, v) => {
+      store[k] = structuredClone(v)
+    },
+  },
+  games: {
+    list: async ({ offset, limit }) => ({ games: games.slice(offset, offset + limit), total: games.length }),
+  },
+  ui: {
+    slot: (name, def) => {
+      slots[name] = def
+    },
+    toast: (s) => errors.push(s),
+  },
+  i18n: { t: (k, v) => locale[k]?.replace('{n}', v?.n) },
+  on: () => () => {},
+}
+const flatten = (n) => (n ? [n, ...(n.c || []).flatMap(flatten)] : [])
+globalThis.__lunabox_commitTree = (instance, v, json, error) => {
+  if (error) errors.push(error)
+  if (instance === 'overlay') {
+    overlay = flatten(JSON.parse(json))
+    return
+  }
+  if (instance === 'settings') {
+    settings = flatten(JSON.parse(json))
+    return
+  }
+  tree = flatten(JSON.parse(json))
+  peak = Math.max(peak, tree.length)
+  version = v
+}
+apply(ctx)
+const mount = async () => {
+  globalThis.__lunabox_ui_mount('chart', slots['sidebar.page'].render, '{}')
+  await sleep(5)
+  await measure()
+}
+async function measure() {
+  for (const phase of ['coarse', 'fine']) {
+    await fire(phase + '-ready', 'reachBottom')
+    await sleep(85)
+  }
+}
+const node = (key) => tree.find((n) => n.k === key || n.p?.label === key)
+async function fire(key, event = 'press', payload) {
+  const id = node(key)?.on?.[event]
+  assert.ok(id, key + ' / ' + event + ' ' + errors.join(' '))
+  globalThis.__lunabox_ui_dispatch('chart', version, id, JSON.stringify(payload))
+  await sleep(1)
+}
+const book = () => store['boards.v2']
+const board = () => book()?.sheets.find((s) => s.id === book().active)?.board
+test('原生 SDK 的侧栏、抽屉、搜索、拖动、编辑、移出、撤销与重载', async () => {
+  await mount()
+  assert.equal(slots['sidebar.page'].id, 'chart')
+  assert.equal(slots['app.decoration'].pointerEvents, 'none')
+  globalThis.__lunabox_ui_mount('overlay', slots['app.decoration'].render, '{}')
+  assert.ok(!node('search'))
+  const height = node('chart').p.height
+  await fire('signal-in', 'reachBottom')
+  await sleep(230)
+  assert.equal(node('chart').p.height, height)
+  assert.ok(node('browse'))
+  const draggingVersion = version
+  for (let i = 0; i < 20; i++) await fire('lib0-12', 'pan', { dx: 3, dy: -20 })
+  assert.equal(version, draggingVersion, '连续拖动期间不刷新整页')
+  await sleep(70)
+  assert.ok(overlay.find((n) => n.k === 'ghost'))
+  assert.equal(board(), undefined)
+  await fire('signal-release', 'reachBottom')
+  const first = node('point0').p.top
+  await sleep(200)
+  assert.equal(node('point0').p.top, first)
+  assert.ok(!node('browse'))
+  assert.ok(!node('search'))
+  await fire('undo')
+  await fire('signal-in', 'reachBottom')
+  await sleep(230)
+  await fire('signal-out', 'reachBottom')
+  await sleep(200)
+  assert.ok(!node('browse'))
+  assert.ok(!node('search'))
+  await fire('signal-in', 'reachBottom')
+  await sleep(230)
+  await fire('browse')
+  await fire('search', 'change', 'alias133')
+  assert.ok(node('lib133'))
+  assert.ok(!node('lib0'))
+  assert.ok(node('chart').p.height < height)
+  assert.ok(!node('signal-out'))
+  await fire('lib133-17', 'pan', { dx: 50, dy: -300 })
+  await sleep(60)
+  assert.ok(overlay.find((n) => n.k === 'ghost'))
+  await fire('signal-release', 'reachBottom')
+  assert.equal(board().points[0].id, '133')
+
+  await fire('pin133-0', 'pan', { dx: 70, dy: -40 })
+  await sleep(60)
+  assert.ok(overlay.find((n) => n.k === 'ghost'))
+  await fire('signal-release', 'reachBottom')
+  assert.equal(board().points.length, 1)
+  const pos = board().points[0]
+  await fire('axes')
+  await fire('zy', 'change', '0')
+  await fire('应用', 'press', { edit1left: '叙事', edit1right: '角色', edit1top: '最爱', edit1bottom: '起点' })
+  assert.equal(board().zy, 0)
+  assert.equal(board().left, '叙事')
+  assert.deepEqual(board().points[0], pos)
+  await fire('pin133-0', 'contextMenu')
+  await fire('移出天梯')
+  assert.equal(board().points.length, 0)
+  await fire('undo')
+  assert.deepEqual(board().points, [pos])
+  await fire('settings')
+  await fire('card-style', 'change', 'full')
+  await fire('scale-more')
+  await fire('library-more')
+  assert.deepEqual(store.appearance, { style: 'full', scale: 110, library: 130 })
+  globalThis.__lunabox_ui_unmount('chart')
+  await mount()
+  assert.equal(node('point133').p.width, 110)
+  globalThis.__lunabox_ui_mount('settings', slots['settings.section'].render, '{}')
+  await sleep(10)
+  assert.ok(settings.find((n) => n.p?.text === '130 px'))
+  globalThis.__lunabox_ui_unmount('settings')
+  await fire('settings')
+  await fire('card-style', 'change', 'title')
+  await fire('restore-look')
+  assert.deepEqual(store.appearance, { style: 'small', scale: 100, library: 120 })
+  assert.deepEqual(board().points, [pos])
+  globalThis.__lunabox_ui_unmount('chart')
+  globalThis.__lunabox_ui_unmount('overlay')
+  assert.ok(!node('search'))
+  assert.deepEqual(errors, [])
+})
+test('合并系列、配色和多榜单保留原始单作榜，操作能撤销', async () => {
+  store = {
+    'board.v1': {
+      zx: 50,
+      zy: 50,
+      left: '叙事',
+      right: '萌',
+      top: '榜首',
+      bottom: '榜尾',
+      points: [{ id: '133', x: 60, y: 75 }],
+    },
+  }
+  const legacy = structuredClone(store['board.v1'])
+  globalThis.__lunabox_ui_mount('overlay', slots['app.decoration'].render, '{}')
+  const old = structuredClone(legacy)
+  await mount()
+  await fire('boards')
+  await fire('copy-first')
+  await fire('confirm-board', 'press', { edit2name: '系列总榜' })
+  assert.equal(book().sheets.length, 2)
+  assert.equal(book().sheets[1].name, '系列总榜')
+  assert.deepEqual(board(), old)
+  await fire('pin133-0')
+  await fire('series')
+  await fire('member-1')
+  await fire('member-2')
+  await fire('save-series', 'press', { edit4series: '我的系列' })
+  assert.deepEqual(board().points[0].series, { name: '我的系列', ids: ['133', '1', '2'] })
+  await fire('drawer')
+  await sleep(240)
+  await fire('lib1-12', 'pan', { dx: 82, dy: -590 })
+  await sleep(65)
+  assert.equal(overlay.filter((n) => n.p?.src).length, 3)
+  await fire('signal-release', 'reachBottom')
+  assert.equal(board().points.length, 1)
+  assert.equal(board().points[0].id, '133')
+  assert.notEqual(board().points[0].y, old.points[0].y)
+  await fire('close')
+  await sleep(200)
+  await fire('palette')
+  await fire('swatch#4cba8e')
+  await fire('color-left')
+  await fire('strength', 'change', '40')
+  await fire('apply-colors', 'press', { edit5hex2: '#123456' })
+  assert.equal(board().palette.start, '#4cba8e')
+  assert.equal(board().palette.left, '#123456')
+  assert.equal(board().palette.strength, 40)
+  await fire('boards')
+  await fire('switch-first')
+  assert.deepEqual(board(), old)
+  assert.ok(node('undo').p.disabled)
+  await fire('boards')
+  await fire('switch-sheet1')
+  await fire('pin133-0')
+  await fire('split')
+  assert.equal(board().points.length, 3)
+  await fire('undo')
+  assert.equal(board().points.length, 1)
+  assert.equal(board().points[0].series.ids.length, 3)
+  globalThis.__lunabox_ui_unmount('chart')
+  await mount()
+  assert.equal(book().active, 'sheet1')
+  assert.ok(node('point133'))
+  await fire('boards')
+  await fire('new-board')
+  await fire('confirm-board', 'press', { edit2name: '新榜' })
+  assert.equal(board().points.length, 0)
+  await fire('boards')
+  await fire('delete-sheet2')
+  await fire('confirm-board')
+  assert.equal(book().sheets.length, 2)
+  assert.deepEqual(board(), old)
+  assert.deepEqual(store['board.v1'], legacy)
+  globalThis.__lunabox_ui_unmount('overlay')
+  assert.deepEqual(errors, [])
+  globalThis.__lunabox_ui_unmount('chart')
+})
+test('大榜单与宽屏抽屉同时打开时在宿主的 2000 节点预算内', async () => {
+  store = {
+    'board.v1': {
+      zx: 50,
+      zy: 50,
+      left: '剧情',
+      right: '萌',
+      top: '榜首',
+      bottom: '榜尾',
+      points: games.slice(0, 180).map((g, i) => ({ id: g.id, x: i % 100, y: Math.floor(i / 4) })),
+    },
+  }
+  await mount()
+  await fire('drawer')
+  await sleep(230)
+  await fire('ranking')
+  await fire('viewport', 'reachBottom')
+  await sleep(110)
+  await measure()
+  assert.ok(peak <= 2000, 'peak=' + peak)
+  assert.deepEqual(errors, [])
+  globalThis.__lunabox_ui_unmount('chart')
+  console.log('最大节点数', peak)
+})

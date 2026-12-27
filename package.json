@@ -1,0 +1,24 @@
+{
+  "name": "lunabox-game-ladder",
+  "version": "1.2.0",
+  "description": "LunaBox 游戏天梯，支持单作和系列排行、多张榜单与自定义坐标轴。",
+  "author": "liubiliGrass",
+  "license": "AGPL-3.0-only",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "typecheck": "tsc -p plugin",
+    "build": "lunabox-plugin build plugin",
+    "test": "npm run typecheck && npm run build && node --test tests/*.test.mjs",
+    "doctor": "lunabox-plugin doctor plugin --strict --market --host=2.2.0",
+    "pack": "node -e \"require('node:fs').copyFileSync('LICENSE', 'plugin/LICENSE')\" && lunabox-plugin pack plugin --build --include=LICENSE --include=NOTICE --out=LunaBox-Ladder.zip --json",
+    "test:host": "npm run build && node --test tests/host.mjs",
+    "verify": "npm test && npm run doctor && npm run pack"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "lunabox": "1.1.0",
+    "typescript": "5.9.3"
+  }
+}

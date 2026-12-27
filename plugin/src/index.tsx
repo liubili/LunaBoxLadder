@@ -1,0 +1,551 @@
+import {
+  Box,
+  Button,
+  Column,
+  DropdownMenu,
+  Icon,
+  IconButton,
+  Input,
+  Row,
+  Spacer,
+  Text,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'lunabox'
+import type { Context } from 'lunabox'
+import {
+  geometry,
+  library,
+  place,
+  value,
+  lip,
+  readBook,
+  putBoard,
+  members,
+  type Book,
+  type Board,
+  type LibraryGame,
+  type Point,
+} from './model'
+import { at, axes, gameCard, markers, type Grab } from './chart'
+import { dialog, type Editor } from './edit'
+
+import { useFit } from './fit'
+import { createPreview, useShelf, pulse, type Preview, type Motion } from './motion'
+import { useAppearance, appearanceForm } from './settings'
+const storageKey = 'boards.v2'
+
+export function apply(ctx: Context) {
+  const t = ctx.i18n.t
+  const preview = createPreview(ctx)
+  ctx.ui.slot('settings.section', {
+    id: 'appearance',
+    title: t('settings'),
+    render: () => appearanceForm(ctx, useAppearance(ctx)),
+  })
+  ctx.ui.slot('sidebar.page', {
+    id: 'chart',
+    group: 'main',
+    icon: 'chart-line',
+    title: t('title'),
+    render: (props: { safeTop?: number }) => page(ctx, preview, Number(props?.safeTop) || 0),
+  })
+}
+
+function page(ctx: Context, preview: Preview, safeTop: number) {
+  const t = ctx.i18n.t
+  const [start] = useState(() => {
+    try {
+      return {
+        book: readBook(ctx.storage.get<Book>(storageKey), ctx.storage.get<Board>('board.v1'), t('title')),
+      }
+    } catch (err) {
+      return { error: String(err) }
+    }
+  })
+  if (!start.book)
+    return (
+      <Column padding={24}>
+        <Text text={start.error} tone="danger" />
+      </Column>
+    )
+  const [book, setBook] = useState(start.book)
+  const sheet = book.sheets.find((s) => s.id === book.active)!
+  const b = sheet.board
+  const [games, setGames] = useState(new Map<string, LibraryGame>())
+  const [loading, setLoading] = useState(true)
+  const [failed, setFailed] = useState(false)
+  const [reload, refresh] = useState(0)
+  const shelf = useShelf()
+  const appearance = useAppearance(ctx)
+  const [armed, arm] = useState('')
+  const { probes, area, sizing } = useFit()
+  const [mounted, mount] = useState(false)
+  useEffect(() => {
+    if (!sizing && !mounted) mount(true)
+  }, [sizing])
+  const [query, search] = useState('')
+  const [filter, choose] = useState('all')
+  const [pageNum, turn] = useState(0)
+  const [editor, setEditor] = useState<Editor | undefined>(undefined)
+  const editCount = useRef(0)
+  const histories = useRef(new Map<string, Board[]>())
+  const undo = histories.current.get(sheet.id) ?? []
+  const drag = useRef<Motion | undefined>(undefined)
+  const geo = geometry(area, shelf.progress, appearance.look)
+  // 临时展开时盖住图底部，收起时保留刚才的落点。固定后再给游戏库留出空间。
+  const plot = shelf.pinned ? geo : geometry(area, 0, appearance.look)
+  const { w, h, count } = geo
+  const targetAt = (p: Point) => (p.y > h ? undefined : plot.drop(p))
+  const stop = () => {
+    if (drag.current?.timer) clearTimeout(drag.current.timer)
+    drag.current = undefined
+    preview.clear()
+    arm('')
+  }
+  useEffect(() => {
+    if (!mounted) return
+    let alive = true
+    setLoading(true)
+    library(ctx).then(
+      (list) => {
+        if (alive) {
+          setGames(list)
+          setLoading(false)
+          setFailed(false)
+        }
+      },
+      () => {
+        if (alive) {
+          setLoading(false)
+          setFailed(true)
+        }
+      },
+    )
+    return () => {
+      alive = false
+    }
+  }, [reload, mounted])
+  useEffect(() => {
+    const sync = () => refresh((n) => n + 1)
+    const off = [ctx.on('game/updated', sync), ctx.on('game/added', sync), ctx.on('game/deleted', sync)]
+    return () => {
+      stop()
+      off.forEach((fn) => fn())
+    }
+  }, [])
+  const ranked = useMemo(() => new Map(b.points.flatMap((p) => members(p).map((id) => [id, p] as const))), [b])
+  const list = useMemo(() => {
+    const q = query.trim().toLowerCase()
+    return [...games.values()].filter(
+      (g) =>
+        (filter === 'all' ||
+          (filter === 'new'
+            ? !ranked.has(g.id)
+            : filter === 'ranked'
+              ? ranked.has(g.id)
+              : g.status === filter)) &&
+        (!q ||
+          [g.name, g.company, ranked.get(g.id)?.series?.name, ...(g.aliases || [])].some((n) =>
+            n?.toLowerCase().includes(q),
+          )),
+    )
+  }, [games, query, filter, ranked])
+  const pages = Math.max(1, Math.ceil(list.length / count))
+  const index = Math.min(pageNum, pages - 1)
+  const edit = (v?: Editor) => {
+    stop()
+    if (v && editor?.mode !== v.mode) editCount.current++
+    setEditor(v)
+  }
+  const editAxes = () => edit({ mode: 'axes', zx: b.zx, zy: b.zy })
+  const write = (next: Book) => {
+    ctx.storage.set(storageKey, next)
+    setBook(next)
+  }
+  const commit = (next: Book) => {
+    write(next)
+    for (const id of histories.current.keys())
+      if (!next.sheets.some((s) => s.id === id)) histories.current.delete(id)
+    if (next.active !== sheet.id) {
+      turn(0)
+      search('')
+      choose('all')
+      shelf.close()
+    }
+    edit()
+  }
+  const persist = (next: Board, previous?: Board) => {
+    if (next.points.flatMap(members).length > 180) {
+      ctx.ui.toast(t('full'), 'info')
+      return false
+    }
+    write(putBoard(book, next))
+    if (previous) {
+      undo.push(previous)
+      if (undo.length > 50) undo.shift()
+      histories.current.set(sheet.id, undo)
+    }
+    return true
+  }
+
+  function finish(key: string) {
+    const d = drag.current
+    if (!d || d.key !== key) return
+    const end = { x: d.pos.x + d.dx, y: d.pos.y + d.dy }
+    const target = targetAt(end)
+    stop()
+    if (target) persist(place(b, d.id, target), b)
+    if (end.y < h || end.x < 0 || end.x > w || end.y > area.h) shelf.leave()
+  }
+
+  const grab: Grab = (id, source, pos, cw, ch, fromLibrary) => {
+    const series = ranked.get(id)?.series
+    const covers = (series?.ids ?? [id])
+      .map((mid) => games.get(mid))
+      .filter((g): g is LibraryGame => !!g)
+      .slice(0, 3)
+    const cols = fromLibrary ? (b.points.length > 80 ? 3 : 5) : 1
+    const lines = fromLibrary ? (b.points.length > 100 ? 4 : 5) : 1
+    return (
+      <>
+        {Array.from({ length: cols * lines }, (_, i) => {
+          const col = i % cols,
+            row = Math.floor(i / cols)
+          const left = Math.round((cw * col) / cols),
+            top = Math.round((ch * row) / lines)
+          const sw = Math.round((cw * (col + 1)) / cols) - left,
+            sh = Math.round((ch * (row + 1)) / lines) - top
+          const key = source + id + '-' + i
+          const move = ({ dx, dy }: { dx: number; dy: number }) => {
+            if (drag.current?.key !== key) {
+              if (drag.current) stop()
+              drag.current = {
+                key,
+                id,
+                pos: { x: pos.x + left + sw / 2, y: pos.y + top + sh / 2 },
+                dx: 0,
+                dy: 0,
+                last: 0,
+              }
+            }
+            const d = drag.current!
+            d.dx += dx
+            d.dy += dy
+            if (Math.abs(d.dx) + Math.abs(d.dy) < 3 && !d.timer) return
+            const x = d.pos.x + d.dx,
+              y = d.pos.y + d.dy
+            const target = targetAt({ x, y })
+            preview.move({
+              games: covers,
+              name: series?.name,
+              right: Math.round(w - x),
+              bottom: Math.round(area.h - y),
+              look: display,
+              valid: !!target,
+              label: target ? value(target.x, b.zx) + '  ·  ' + value(target.y, b.zy) : t('cancel'),
+            })
+            // 按住时宿主保持按下节点的悬停状态。松手在原区域内会发 press，在外部会切换 hideOnHover。
+            // 只在位移间歇挂载离开通知，预览帧始终独立更新。
+            d.last = Date.now()
+            if (!d.timer) {
+              const releaseCheck = () => {
+                if (drag.current !== d) return
+                const wait = 32 - (Date.now() - d.last)
+                if (wait > 0) d.timer = setTimeout(releaseCheck, wait)
+                else arm(key)
+              }
+              d.timer = setTimeout(releaseCheck, 32)
+            }
+          }
+          const click = () => {
+            const d = drag.current
+            if (d?.key === key && d.timer) {
+              finish(key)
+              return
+            }
+            if (fromLibrary) shelf.pin()
+            edit({ mode: 'game', id })
+          }
+          return (
+            <Box
+              k={key}
+              {...at(left, top, sw, sh)}
+              label={games.get(id)?.name}
+              onWheel={fromLibrary ? wheel : undefined}
+              onPan={move}
+              onPress={click}
+              onContextMenu={() => {
+                if (fromLibrary) shelf.pin()
+                edit({ mode: 'game', id })
+              }}
+            >
+              {armed === key && pulse('release', false, () => finish(key))}
+            </Box>
+          )
+        })}
+      </>
+    )
+  }
+
+  const visible = list.slice(index * count, (index + 1) * count)
+  const filterItems = [
+    { key: 'all', label: t('all') },
+    { key: 'new', label: t('new') },
+    { key: 'ranked', label: t('ranked') },
+    { key: 'completed', label: t('completed') },
+    { key: 'playing', label: t('playing') },
+  ]
+  const step = (n: number) => {
+    shelf.pin()
+    stop()
+    turn(Math.min(pages - 1, Math.max(0, index + n)))
+  }
+  const wheelAt = useRef(0)
+  const wheel = ({ dy }: { dy: number }) => {
+    if (!dy || Date.now() - wheelAt.current < 180) return
+    wheelAt.current = Date.now()
+    step(dy > 0 ? 1 : -1)
+  }
+
+  const hovering = shelf.mode === 'peek'
+  const pin = () => {
+    if (!drag.current) shelf.pin()
+  }
+  const close = () => {
+    stop()
+    shelf.close()
+  }
+  const toggle = () => (shelf.pinned ? close() : pin())
+  const animating = shelf.progress > 0 && shelf.progress < 1
+  const open = shelf.progress > 0
+  const countTitle = t('count', { n: b.points.length })
+  const showCompact = b.points.length > 110 || (b.points.length > 80 && sizing)
+  const display = showCompact ? { ...appearance.look, style: 'title' as const } : appearance.look
+  return (
+    <Column k="ladder" width="full" height="full" paddingTop={safeTop} clip>
+      <Row width="full" height={38} paddingX={12} align="center" gap={6} shrink={0}>
+        <Row
+          k="boards"
+          align="center"
+          gap={5}
+          height={32}
+          paddingX={5}
+          radius={6}
+          hoverBackground="accentSoft"
+          onPress={() => edit({ mode: 'sheets', page: Math.floor(book.sheets.indexOf(sheet) / 6) })}
+        >
+          <Box maxWidth={Math.max(94, Math.min(300, w - 480))}>
+            <Text text={sheet.name} weight="bold" tone="strong" size="lg" maxLines={1} />
+          </Box>
+          <Icon name="chevron-down" size={16} tone="muted" />
+        </Row>
+        <Button
+          k="ranking"
+          label={countTitle}
+          size="sm"
+          variant="ghost"
+          icon="format-list-numbered"
+          disabled={!b.points.length}
+          onPress={() => edit({ mode: 'ranking', page: 0 })}
+        />
+        <Spacer />
+        <IconButton
+          k="undo"
+          icon="restore"
+          label={t('undo')}
+          disabled={!undo.length}
+          onPress={() => {
+            stop()
+            const old = undo.pop()
+            if (old) persist(old)
+          }}
+        />
+        <IconButton
+          k="palette"
+          icon="palette"
+          label={t('palette')}
+          onPress={() => edit({ mode: 'palette', target: 'start', palette: b.palette ?? {}, revision: 0 })}
+        />
+        <Button k="axes" variant="ghost" size="sm" label={t('axes')} icon="tune-variant" onPress={editAxes} />
+        <Button
+          k="settings"
+          variant="ghost"
+          size="sm"
+          label={t('settings')}
+          icon="cog-outline"
+          onPress={() => edit({ mode: 'settings' })}
+        />
+      </Row>
+      <Column grow={1} basis={0} minHeight={0} align="end" justify="end" clip>
+        {probes}
+        <Box k="workspace" width={w} height={area.h} shrink={0}>
+          <Box k="chart" {...at(0, 0, w, plot.h)} clip>
+            {axes(b, plot, editAxes, t)}
+            {!b.points.length && (
+              <Column
+                {...at(w / 2 - 140, plot.h / 2 - 65, 280, 44)}
+                align="center"
+                justify="center"
+                gap={4}
+                onPress={pin}
+              >
+                <Icon name="chart-line" color="accent" size={19} />
+                <Text text={open ? t('drop') : t('first')} weight="medium" tone="muted" size="sm" />
+              </Column>
+            )}
+            {markers(b, plot, games, display, grab, t)}
+          </Box>
+          <Box k="shelf" {...at(0, h, w, geo.drawer)} background="appBg" onPress={pin}>
+            {!editor &&
+              !sizing &&
+              !animating &&
+              shelf.mode === 'closed' &&
+              pulse('in', true, () => {
+                if (!drag.current) shelf.enter()
+              })}
+            {!editor &&
+              !animating &&
+              (hovering || shelf.mode === 'blocked') &&
+              pulse('out', false, () => {
+                if (!drag.current) shelf.leave()
+              })}
+            {!open ? (
+              <Row k="drawer" height={lip} width="full" justify="center" align="center" gap={7} onPress={pin}>
+                <Icon name="gamepad-variant-outline" size={16} tone="muted" />
+                <Text text={t('library')} weight="semibold" size="sm" />
+                <Text text={String(list.length)} size="xs" tone="muted" />
+                <Icon name="chevron-up" size={16} tone="muted" />
+              </Row>
+            ) : (
+              <>
+                <Row {...at(12, 3, w - 24, 46)} align="center" gap={7}>
+                  <Row
+                    k="drawer"
+                    align="center"
+                    gap={6}
+                    onPress={toggle}
+                    paddingX={4}
+                    height={34}
+                    radius={6}
+                    hoverBackground="accentSoft"
+                  >
+                    <Icon
+                      name={shelf.pinned ? 'lock' : 'gamepad-variant-outline'}
+                      size={16}
+                      tone={shelf.pinned ? 'accent' : 'muted'}
+                    />
+                    <Text
+                      text={filter === 'all' ? t('library') : filterItems.find((f) => f.key === filter)?.label}
+                      weight="semibold"
+                      size="sm"
+                    />
+                    <Text text={String(list.length)} size="xs" tone="muted" />
+                  </Row>
+                  {shelf.pinned ? (
+                    <>
+                      <Box width={w > 800 ? 230 : w < 600 ? 108 : 144}>
+                        <Input
+                          k="search"
+                          value={query}
+                          placeholder={t('search')}
+                          onChange={(v) => {
+                            stop()
+                            search(v)
+                            turn(0)
+                          }}
+                        />
+                      </Box>
+                      <DropdownMenu
+                        k="filter"
+                        icon="filter-variant"
+                        items={filterItems}
+                        onSelect={(v) => {
+                          stop()
+                          choose(v)
+                          turn(0)
+                        }}
+                      />
+                    </>
+                  ) : (
+                    <Button
+                      k="browse"
+                      icon="magnify"
+                      size="sm"
+                      variant="ghost"
+                      label={query ? query.slice(0, 12) : t('browse')}
+                      onPress={pin}
+                    />
+                  )}
+                  {w >= 600 && (
+                    <IconButton
+                      icon="refresh"
+                      size="sm"
+                      label={t('refresh')}
+                      onPress={() => {
+                        pin()
+                        refresh((n) => n + 1)
+                      }}
+                    />
+                  )}
+                  <Spacer />
+                  <IconButton
+                    k="prev"
+                    icon="chevron-left"
+                    label={t('prev')}
+                    disabled={index === 0}
+                    onPress={() => step(-1)}
+                  />
+                  <Text text={index + 1 + ' / ' + pages} tone="muted" size="sm" />
+                  <IconButton
+                    k="next"
+                    icon="chevron-right"
+                    label={t('next')}
+                    disabled={index === pages - 1}
+                    onPress={() => step(1)}
+                  />
+                  <IconButton
+                    k="pin"
+                    icon="bookmark-outline"
+                    active={shelf.pinned}
+                    label={shelf.pinned ? t('pinned') : t('pin')}
+                    onPress={toggle}
+                  />
+                  <IconButton k="close" icon="chevron-down" label={t('fold')} onPress={close} />
+                </Row>
+                {visible.map((g, i) =>
+                  gameCard(geo, g, i, ranked.has(g.id), grab, ranked.get(g.id)?.series?.name),
+                )}
+                {!visible.length && (
+                  <Box {...at(0, 57, w, geo.ch)} align="center" justify="center">
+                    <Text
+                      text={loading ? t('loading') : failed ? t('failed') : games.size ? t('none') : t('empty')}
+                      tone="muted"
+                    />
+                  </Box>
+                )}
+              </>
+            )}
+          </Box>
+        </Box>
+      </Column>
+      {editor &&
+        dialog(
+          ctx,
+          b,
+          games,
+          editor,
+          'edit' + editCount.current,
+          edit,
+          (v) => {
+            if (persist(v, b)) edit()
+          },
+          appearance,
+          book,
+          commit,
+        )}
+    </Column>
+  )
+}

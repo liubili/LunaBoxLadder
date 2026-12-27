@@ -1,0 +1,14 @@
+LunaBox Game Ladder / 游戏天梯
+Copyright (C) 2026 liubiliGrass
+SPDX-License-Identifier: AGPL-3.0-only
+
+This program is free software. You can redistribute it and/or modify it
+under the terms of version 3 of the GNU Affero General Public License as
+published by the Free Software Foundation.
+
+This program is distributed in the hope that it will be useful, but
+WITHOUT ANY WARRANTY, without even the implied warranty of MERCHANTABILITY
+or FITNESS FOR A PARTICULAR PURPOSE. See the included LICENSE for details.
+
+The corresponding TypeScript sources and build scripts are provided in
+LunaBox-Ladder-source.zip alongside the release of LunaBox-Ladder.zip.

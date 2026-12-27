@@ -1,0 +1,19 @@
+{
+  "id": "game-ladder",
+  "name": {
+    "zh-CN": "游戏天梯",
+    "en-US": "Game Ladder"
+  },
+  "description": {
+    "zh-CN": "从游戏库拖入作品，按单作或系列排行。每张榜单都能自定义坐标轴、零点和配色。",
+    "en-US": "Rank games or series across multiple charts with custom axes, origins and colors."
+  },
+  "version": "1.2.0",
+  "icon": "assets/icon.svg",
+  "apiVersion": 1,
+  "engines": {
+    "lunabox": ">=2.2.0 <3"
+  },
+  "author": "liubiliGrass",
+  "main": "main.js"
+}

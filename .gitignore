@@ -1,0 +1,27 @@
+# 本地构建与发布包
+node_modules/
+/plugin/main.js
+/plugin/LICENSE
+/dist/
+/archive/
+*.zip
+*.tsbuildinfo
+*.tmp
+*.log
+
+# 宿主源码、测试数据与个人配置
+/.lunabox/
+/.preview/
+*.duckdb*
+plugins-data/
+.umbra/
+umbra.json
+.env
+.env.*
+*.pem
+*.key
+*.pfx
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

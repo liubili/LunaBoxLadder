@@ -1,0 +1,38 @@
+name: LunaBox plugin checks
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm run verify
+      - run: ./tests/check-package.ps1
+        shell: pwsh
+      - name: Checkout the LunaBox v2.2.0 SDK runtime
+        uses: actions/checkout@v4
+        with:
+          repository: Saramanda9988/LunaBox
+          ref: 30c6417bd4e8294a294af0edc939270da1df8383
+          path: .lunabox
+          persist-credentials: false
+          sparse-checkout: packages/backend/plugin/sdk_runtime.go
+          sparse-checkout-cone-mode: false
+      - run: npm run test:host
+      - name: Check tracked files
+        run: git diff --exit-code HEAD --
