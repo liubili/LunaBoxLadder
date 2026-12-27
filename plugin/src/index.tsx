@@ -49,10 +49,20 @@ export function apply(ctx: Context) {
   ctx.ui.slot('sidebar.page', {
     id: 'chart',
     group: 'main',
-    icon: 'chart-line',
+    icon: 'trophy-outline',
     title: t('title'),
     render: (props: { safeTop?: number }) => page(ctx, preview, Number(props?.safeTop) || 0),
   })
+}
+
+function ladderIcon() {
+  return (
+    <Column width={20} height={18} gap={3} align="start" shrink={0} pointerEvents="none">
+      <Box width={20} height={4} radius={2} background="#E9AB21" />
+      <Box width={14} height={4} radius={2} background="#9CAEC3" />
+      <Box width={8} height={4} radius={2} background="#BD7343" />
+    </Column>
+  )
 }
 
 function page(ctx: Context, preview: Preview, safeTop: number) {
@@ -389,7 +399,8 @@ function page(ctx: Context, preview: Preview, safeTop: number) {
           hoverBackground="accentSoft"
           onPress={() => edit({ mode: 'sheets', page: Math.floor(book.sheets.indexOf(sheet) / 6) })}
         >
-          <Box maxWidth={Math.max(80, Math.min(300, w - 540))}>
+          {ladderIcon()}
+          <Box maxWidth={Math.max(80, Math.min(300, w - 565))}>
             <Text text={sheet.name} weight="bold" tone="strong" size="lg" maxLines={1} />
           </Box>
           <Icon name="chevron-down" size={16} tone="muted" />
@@ -501,7 +512,7 @@ function page(ctx: Context, preview: Preview, safeTop: number) {
                   gap={4}
                   onPress={pin}
                 >
-                  <Icon name="chart-line" color="accent" size={19} />
+                  {ladderIcon()}
                   <Text text={open ? t('drop') : t('first')} weight="medium" tone="muted" size="sm" />
                 </Column>
               )}
