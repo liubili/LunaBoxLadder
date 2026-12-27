@@ -4,6 +4,7 @@ import { panel, type Panel } from './panels'
 import {
   type Book,
   members,
+  ordered,
   split,
   type Board,
   type Labels,
@@ -113,7 +114,7 @@ export function dialog(
     )
   }
   if (e.mode === 'ranking') {
-    const sorted = b.points.slice().sort((a, b) => b.y - a.y || a.x - b.x)
+    const sorted = ordered(b, 'y')
     const total = Math.max(1, Math.ceil(sorted.length / 8))
     return (
       <Box k={key} modal label={t('ranking')} maxWidth={476} gap={10} onClose={close}>

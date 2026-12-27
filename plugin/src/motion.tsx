@@ -34,6 +34,8 @@ type Ghost = {
   label: string
   valid: boolean
   look: Appearance
+  line?: { right: number; bottom: number; width: number }
+  row?: boolean
 }
 export function createPreview(ctx: Context) {
   let draw: ((g: Ghost | undefined) => void) | undefined
@@ -70,6 +72,53 @@ export function createPreview(ctx: Context) {
         }
       }, [])
       if (!ghost) return <Box width={1} height={1} />
+      if (ghost.row) {
+        return (
+          <Box width={1} height={1} pointerEvents="none">
+            {ghost.line && (
+              <Box
+                k="insertion"
+                position="absolute"
+                {...ghost.line}
+                height={3}
+                radius="full"
+                background="accent"
+              >
+                <Box
+                  position="absolute"
+                  left={0}
+                  top={-3}
+                  width={9}
+                  height={9}
+                  radius="full"
+                  background="accent"
+                />
+              </Box>
+            )}
+            <Box
+              k="moving-row"
+              position="absolute"
+              right={Math.max(4, ghost.right - 174)}
+              bottom={ghost.bottom + 12}
+              width={188}
+              height={32}
+              justify="center"
+              paddingX={10}
+              radius={7}
+              background="textStrong"
+              opacity={ghost.valid ? 0.95 : 0.65}
+            >
+              <Text
+                text={ghost.label + '  ' + ghost.name}
+                size="sm"
+                weight="medium"
+                maxLines={1}
+                color="appBg"
+              />
+            </Box>
+          </Box>
+        )
+      }
       const { scale, style } = ghost.look
       const full = style === 'full',
         title = style === 'title'
@@ -133,12 +182,9 @@ export type Motion = {
   timer?: ReturnType<typeof setTimeout>
 }
 
-export function useShelf() {
-  const [mode, setMode] = useState<'closed' | 'peek' | 'pinned' | 'blocked'>('closed')
+export function useSlide(open: boolean) {
   const [progress, paint] = useState(0)
   const current = useRef(0)
-  const open = mode === 'peek' || mode === 'pinned'
-  const pinned = mode === 'pinned'
   useEffect(() => {
     const from = current.current,
       to = open ? 1 : 0
@@ -154,6 +200,14 @@ export function useShelf() {
     tick()
     return () => clearTimeout(frame)
   }, [open])
+  return progress
+}
+
+export function useShelf() {
+  const [mode, setMode] = useState<'closed' | 'peek' | 'pinned' | 'blocked'>('closed')
+  const open = mode === 'peek' || mode === 'pinned'
+  const pinned = mode === 'pinned'
+  const progress = useSlide(open)
   const pin = () => setMode('pinned')
   const close = () => setMode('blocked')
   const enter = () => setMode((m) => (m === 'closed' ? 'peek' : m))

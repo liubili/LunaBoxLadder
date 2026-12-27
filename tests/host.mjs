@@ -248,6 +248,53 @@ test('合并系列、配色和多榜单保留原始单作榜，操作能撤销',
   assert.deepEqual(errors, [])
   globalThis.__lunabox_ui_unmount('chart')
 })
+test('快速排序支持拖入、预览、换轴、把手重排、撤销和搜索插入', async () => {
+  store = {
+    'board.v1': {
+      zx: 50,
+      zy: 50,
+      left: '左',
+      right: '右',
+      top: '上',
+      bottom: '下',
+      points: [
+        { id: '0', x: 10, y: 85 },
+        { id: '1', x: 83, y: 20 },
+      ],
+    },
+  }
+  globalThis.__lunabox_ui_mount('overlay', slots['app.decoration'].render, '{}')
+  await mount()
+  await fire('quick')
+  await sleep(255)
+  assert.ok(node('quick-view') && !node('chart') && !node('shelf'))
+  const before = version
+  for (let i = 0; i < 11; i++) await fire('pool2-13', 'pan', { dx: -60, dy: 2 })
+  assert.equal(version, before)
+  await sleep(70)
+  assert.ok(overlay.find((n) => n.k === 'insertion'))
+  assert.equal(board(), undefined)
+  await fire('signal-release', 'reachBottom')
+  assert.deepEqual(board().points[2], { id: '2', x: 50, y: 52.5 })
+  assert.ok(!node('pool-row-2'))
+  await fire('sort-x')
+  await fire('order0-1', 'pan', { dx: 24, dy: 117 })
+  await sleep(70)
+  await fire('signal-release', 'reachBottom')
+  assert.deepEqual(board().points[0], { id: '0', x: 91.5, y: 85 })
+  await fire('undo')
+  assert.equal(board().points[0].x, 10)
+  await fire('pool-search', 'change', 'alias133')
+  await fire('pool133-13')
+  await fire('insert-end')
+  assert.deepEqual(board().points[3], { id: '133', x: 91.5, y: 50 })
+  await fire('back-chart')
+  await sleep(230)
+  assert.ok(node('point133') && node('shelf') && !node('quick-view'))
+  globalThis.__lunabox_ui_unmount('overlay')
+  globalThis.__lunabox_ui_unmount('chart')
+  assert.deepEqual(errors, [])
+})
 test('大榜单与宽屏抽屉同时打开时在宿主的 2000 节点预算内', async () => {
   store = {
     'board.v1': {
@@ -260,6 +307,14 @@ test('大榜单与宽屏抽屉同时打开时在宿主的 2000 节点预算内',
       points: games.slice(0, 180).map((g, i) => ({ id: g.id, x: i % 100, y: Math.floor(i / 4) })),
     },
   }
+  await mount()
+  await fire('quick')
+  await sleep(260)
+  await fire('ranking')
+  await fire('viewport', 'reachBottom')
+  await sleep(110)
+  await measure()
+  globalThis.__lunabox_ui_unmount('chart')
   await mount()
   await fire('drawer')
   await sleep(230)

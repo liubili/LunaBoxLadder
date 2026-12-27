@@ -94,5 +94,16 @@
   "badColor": "Enter a color such as #4EB6C3.",
   "strength": "Intensity",
   "nGames": "{n} games",
-  "showAll": "All games"
+  "showAll": "All games",
+  "quick": "Quick sort",
+  "sort.x": "X axis",
+  "sort.y": "Y axis",
+  "backChart": "Back to chart",
+  "quickEmpty": "Drag a game here to start ranking",
+  "pickHint": "Click a row to insert above it",
+  "insertEnd": "Page end",
+  "handleHint": "Drag a handle or select it and click a destination row",
+  "quickSearch": "Search unranked games…",
+  "noPool": "All games ranked",
+  "poolHint": "Drag between rows on the left"
 }

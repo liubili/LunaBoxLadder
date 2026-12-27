@@ -5,10 +5,10 @@
     "en-US": "Game Ladder"
   },
   "description": {
-    "zh-CN": "从游戏库拖入作品，按单作或系列排行。每张榜单都能自定义坐标轴、零点和配色。",
-    "en-US": "Rank games or series across multiple charts with custom axes, origins and colors."
+    "zh-CN": "把单作或系列拖进天梯图，也能按 X 轴或 Y 轴快速排序。每张榜单可自定义坐标轴、零点和配色。",
+    "en-US": "Rank games or series on a chart or sort by one axis. Customize axes, origins and colors for each chart."
   },
-  "version": "1.2.0",
+  "version": "1.3.0",
   "icon": "assets/icon.svg",
   "apiVersion": 1,
   "engines": {

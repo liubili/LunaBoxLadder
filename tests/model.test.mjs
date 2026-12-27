@@ -2,6 +2,8 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   group,
+  ordered,
+  insertAt,
   split,
   readBook,
   addSheet,
@@ -17,6 +19,61 @@ import {
   value,
 } from '../plugin/src/model.ts'
 
+test('单轴排序覆盖首尾、同分、原位、插入及两个方向的所有行间落点', () => {
+  for (const axis of ['x', 'y']) {
+    const other = axis === 'x' ? 'y' : 'x'
+    assert.deepEqual(insertAt(defaults, axis, 'first', 0).points, [{ id: 'first', x: 50, y: 50 }])
+    for (const coords of [
+      [0, 10, 30, 60, 100],
+      [0, 0, 0, 0, 0],
+      [50, 50, 50, 50, 50],
+      [100, 100, 100, 100, 100],
+    ]) {
+      const points = coords.map((n, i) => ({ id: String(i), [axis]: n, [other]: i * 17 }))
+      const original = { ...defaults, points }
+      const backup = structuredClone(original)
+      const ids = ordered(original, axis).map((p) => p.id)
+      for (const id of [...ids, 'new'])
+        for (let slot = 0; slot <= ids.length; slot++) {
+          const result = insertAt(original, axis, id, slot)
+          const expected = [
+            ...ids.slice(0, slot).filter((k) => k !== id),
+            id,
+            ...ids.slice(slot).filter((k) => k !== id),
+          ]
+          assert.deepEqual(
+            ordered(result, axis).map((p) => p.id),
+            expected,
+          )
+          if (expected.join() === ids.join()) assert.equal(result, original)
+          for (const p of result.points) {
+            assert.ok(p[axis] >= 0 && p[axis] <= 100)
+            assert.equal(p[other], points.find((a) => a.id === p.id)?.[other] ?? 50)
+          }
+        }
+      assert.deepEqual(original, backup)
+    }
+  }
+})
+test('榜首已经顶到边界时，向前插入只将原榜首略微下移', () => {
+  const board = {
+    ...defaults,
+    points: [
+      { id: 'a', x: 2, y: 100 },
+      { id: 'b', x: 28, y: 20 },
+    ],
+  }
+  const rows = ordered(insertAt(board, 'y', 'first', 0), 'y')
+  assert.ok(rows[1].y >= 99 && rows[0].y > rows[1].y)
+  assert.equal(rows[2], board.points[1])
+})
+test('系列成员一起移动，保留另一轴坐标与相邻游戏位置', () => {
+  const a = { id: 'a', x: 0, y: 95 },
+    b = { id: 'b', x: 45, y: 25 }
+  const series = { name: '系列', ids: ['c', 'd'] }
+  const result = insertAt({ ...defaults, points: [a, b, { id: 'c', x: 43, y: 10, series }] }, 'y', 'd', 1)
+  assert.deepEqual(ordered(result, 'y'), [a, { id: 'c', x: 43, y: 60, series }, b])
+})
 test('不同零点的 9 种组合都能往返换算', () => {
   for (const zx of [0, 50, 100])
     for (const zy of [0, 50, 100]) {

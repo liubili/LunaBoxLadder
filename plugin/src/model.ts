@@ -2,6 +2,7 @@ import type { Context, Game } from 'lunabox'
 
 export type Zero = 0 | 50 | 100
 export type Point = { x: number; y: number }
+export type Axis = keyof Point
 export type Series = { name: string; ids: string[] }
 export type Entry = Point & { id: string; series?: Series }
 export type Labels = { left: string; right: string; top: string; bottom: string }
@@ -11,6 +12,47 @@ export type Board = Labels & { zx: Zero; zy: Zero; points: Entry[]; palette?: Pa
 export type Sheet = { id: string; name: string; kind: 'games'; board: Board }
 export type Book = { active: string; sheets: Sheet[] }
 export const members = (p: Entry) => p.series?.ids ?? [p.id]
+// X 从左到右，Y 从上到下，和天梯图的阅读方向一致。
+const distance = (p: Point, axis: Axis) => (axis === 'x' ? p.x : 100 - p.y)
+export function ordered(board: Board, axis: Axis) {
+  return board.points
+    .slice()
+    .sort((a, b) => distance(a, axis) - distance(b, axis) || (axis === 'x' ? b.y - a.y : a.x - b.x))
+}
+export function insertionIndex(slot: number, source: number) {
+  return source >= 0 && source < slot ? slot - 1 : slot
+}
+// slot 是移走原行之前的行间空隙。优先取两邻项的中点，只有间距耗尽时才挪动附近的同分项。
+export function insertAt(board: Board, axis: Axis, id: string, slot: number): Board {
+  const rows = ordered(board, axis)
+  const source = rows.findIndex((p) => members(p).includes(id))
+  const index = insertionIndex(clamp(Math.round(slot), 0, rows.length), source)
+  if (source === index) return board
+  const item = source < 0 ? { id, x: 50, y: 50 } : rows.splice(source, 1)[0]
+  rows.splice(index, 0, item)
+  let lo = index,
+    hi = index
+  const before = () => (lo === 0 ? 0 : distance(rows[lo - 1], axis))
+  const after = () => (hi === rows.length - 1 ? 100 : distance(rows[hi + 1], axis))
+  const center = (before() + after()) / 2
+  while (after() - before() < 0.001 * (hi - lo + 2)) {
+    if (lo > 0) lo--
+    if (hi < rows.length - 1) hi++
+    if (lo === 0 && hi === rows.length - 1) break
+  }
+  // 榜首或榜尾同分时，只挪出需要的位置，避免把原来贴边的作品推到图中央。
+  const step = Math.min(0.5, (after() - before()) / (hi - lo + 2))
+  const start = clamp(center - step * (index - lo), before() + step, after() - step * (hi - lo + 1))
+  const updates = new Map<string, Entry>()
+  for (let i = lo; i <= hi; i++) {
+    const pos = start + step * (i - lo)
+    updates.set(rows[i].id, { ...rows[i], [axis]: axis === 'x' ? pos : 100 - pos })
+  }
+  // 保留其余卡片的绘制顺序，避免遮挡关系随排序改变。
+  const points = board.points.map((p) => updates.get(p.id) ?? p)
+  if (source < 0) points.push(updates.get(id)!)
+  return { ...board, points }
+}
 export const colorPattern = /^#[0-9a-f]{6}$/i
 export const defaults: Board = {
   left: '剧情',

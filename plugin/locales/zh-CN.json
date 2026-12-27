@@ -94,5 +94,16 @@
   "badColor": "请输入六位色值，如 #4EB6C3",
   "strength": "背景浓度",
   "nGames": "{n} 部",
-  "showAll": "全部游戏"
+  "showAll": "全部游戏",
+  "quick": "快速排序",
+  "sort.x": "X 轴",
+  "sort.y": "Y 轴",
+  "backChart": "返回天梯",
+  "quickEmpty": "从右侧拖入游戏，开始排序",
+  "pickHint": "点目标行插到它前面",
+  "insertEnd": "放到页尾",
+  "handleHint": "拖动把手调整排序，或点把手后选择插入位置",
+  "quickSearch": "搜索未上榜游戏…",
+  "noPool": "所有游戏都已上榜",
+  "poolHint": "拖到左侧两行之间插入"
 }
