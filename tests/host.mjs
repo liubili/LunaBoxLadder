@@ -175,6 +175,70 @@ test('原生 SDK 的侧栏、抽屉、搜索、拖动、编辑、移出、撤销
   assert.ok(!node('search'))
   assert.deepEqual(errors, [])
 })
+test('合集名优先显示，滚轮放大、拖动画布和还原不修改榜单，抽屉独立滑动翻页', async () => {
+  const series = { name: '在月之彼岸邂逅', ids: ['0', '1'] }
+  store = {
+    appearance: { style: 'title', scale: 100, library: 120 },
+    'board.v1': {
+      zx: 50,
+      zy: 50,
+      left: '左',
+      right: '右',
+      top: '上',
+      bottom: '下',
+      points: [
+        { id: '0', x: 50, y: 81, series },
+        { id: '2', x: 0, y: 0 },
+      ],
+    },
+  }
+  const original = structuredClone(store)
+  await mount()
+  const pin = () => node('point0').p
+  assert.ok(flatten(node('point0')).some((n) => n.p?.text === series.name))
+  assert.ok(tree.some((n) => n.p?.content?.startsWith(series.name + '\n合集 · 2 部')))
+  const before = pin()
+  await fire('pin0-0', 'wheel', { dx: 0, dy: -120 })
+  assert.equal(node('reset-view').p.label, '125% · 还原')
+  assert.ok(pin().width > before.width)
+  assert.ok(Math.abs(pin().left + pin().width / 2 - before.left - before.width / 2) < 2)
+  assert.ok(!node('point2'))
+  const last = pin()
+  await fire('zoom-18', 'pan', { dx: 30, dy: 10 })
+  assert.equal(pin().left, last.left + 30)
+  assert.equal(pin().top, last.top + 10)
+  await fire('zoom-18', 'wheel', { dx: 0, dy: 120 })
+  assert.ok(!node('reset-view') && node('point2'))
+  assert.equal(pin().top, before.top)
+  await fire('zoom-18', 'wheel', { dx: 0, dy: 0, scale: 2 })
+  assert.equal(node('reset-view').p.label, '200% · 还原')
+  await fire('reset-view')
+  assert.deepEqual(pin(), before)
+  assert.ok(node('undo').p.disabled)
+  await fire('drawer')
+  await sleep(230)
+  const slotsX = tree.filter((n) => /^lib\d+$/.test(n.k)).map((n) => n.p.left)
+  await fire('lib0-12', 'wheel', { dx: 0, dy: 120 })
+  await sleep(55)
+  assert.ok(!node('reset-view'))
+  const sliding = tree.filter((n) => /^lib\d+$/.test(n.k))
+  assert.ok(
+    sliding.some((n) => {
+      const id = Number(n.k.slice(3))
+      return id < slotsX.length ? n.p.left < slotsX[id] : n.p.left > slotsX[id - slotsX.length]
+    }),
+    JSON.stringify({ slotsX, moving: sliding.map((n) => [n.k, n.p.left]) }),
+  )
+  await sleep(215)
+  assert.ok(!node('lib0') && node('lib' + slotsX.length + '-12'))
+  await fire('prev')
+  await sleep(265)
+  assert.equal(node('lib0').p.left, slotsX[0])
+  assert.ok(node('lib0-12'))
+  assert.deepEqual(store, original)
+  globalThis.__lunabox_ui_unmount('chart')
+  assert.deepEqual(errors, [])
+})
 test('合并系列、配色和多榜单保留原始单作榜，操作能撤销', async () => {
   store = {
     'board.v1': {
@@ -315,7 +379,10 @@ test('快排均分处理所有页，保留当前页，换轴后可分别撤销',
   assert.deepEqual(board().points, vertical)
   await fire('sort-x')
   await fire('distribute')
-  assert.deepEqual(board().points, vertical.map((p) => ({ ...p, x: p.y })))
+  assert.deepEqual(
+    board().points,
+    vertical.map((p) => ({ ...p, x: p.y })),
+  )
   await fire('undo')
   assert.deepEqual(board().points, vertical)
   await fire('undo')

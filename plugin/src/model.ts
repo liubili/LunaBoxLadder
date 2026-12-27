@@ -274,10 +274,14 @@ export function percent(v: number, zero: Zero) {
 export type Appearance = { style: 'small' | 'full' | 'title'; scale: number; library: number }
 export const normal: Appearance = { style: 'small', scale: 100, library: 120 }
 export const lip = 30
+// 以可见区域的宽高为单位记录偏移，窗口和抽屉改变大小时保留视图中心。
+export type View = Point & { zoom: number }
+export const overview: View = { x: 0, y: 0, zoom: 1 }
 export function geometry(
   area: { w: number; h: number },
   expansion: boolean | number,
   look: Appearance = normal,
+  view: View = overview,
 ) {
   const w = area.w
   const card = Math.min(look.library, Math.max(80, Math.floor((area.h - 252) / 1.2)))
@@ -289,19 +293,54 @@ export function geometry(
   const drawer = Math.round(lip + Number(expansion) * (ch + 70 - lip))
   const h = area.h - drawer
   const px = 5,
-    py = 5,
-    pw = w - 2 * px,
-    ph = h - 2 * py
-  const coord = (p: Point) => ({ x: px + (p.x * pw) / 100, y: py + ((100 - p.y) * ph) / 100 })
+    py = 5
+  const width = w - 2 * px,
+    height = h - 2 * py
+  const pw = width * view.zoom,
+    ph = height * view.zoom
+  const left = -Math.round(width * view.x),
+    top = -Math.round(height * view.y)
+  const canvas = {
+    left,
+    top,
+    w: pw + 2 * px,
+    h: ph + 2 * py,
+    px,
+    py,
+    pw,
+    ph,
+    coord: (p: Point) => ({ x: px + (p.x * pw) / 100, y: py + ((100 - p.y) * ph) / 100 }),
+  }
+  const coord = (p: Point) => {
+    const c = canvas.coord(p)
+    return { x: c.x + left, y: c.y + top }
+  }
+  const zoomAt = (anchor: Point, factor: number): View => {
+    const zoom = clamp(view.zoom * factor, 1, 8)
+    if (zoom <= 1.00001) return overview
+    if (zoom === view.zoom) return view
+    const delta = zoom / view.zoom - 1
+    return {
+      zoom,
+      x: clamp(view.x + (view.x + (anchor.x - px) / width) * delta, 0, zoom - 1),
+      y: clamp(view.y + (view.y + (anchor.y - py) / height) * delta, 0, zoom - 1),
+    }
+  }
+  const pan = ({ dx, dy }: { dx: number; dy: number }): View => {
+    const x = clamp(view.x - dx / width, 0, view.zoom - 1)
+    const y = clamp(view.y - dy / height, 0, view.zoom - 1)
+    return x === view.x && y === view.y ? view : { x, y, zoom: view.zoom }
+  }
   const drop = (p: Point): Point | undefined => {
     if (p.x < 0 || p.x > w || p.y < 0 || p.y > h) return
     return {
-      x: clamp(Math.round(((p.x - px) * 200) / pw) / 2),
-      y: clamp(Math.round(((h - p.y - py) * 200) / ph) / 2),
+      x: clamp(Math.round(((p.x - left - px) * 200) / pw) / 2),
+      y: clamp(Math.round(((top + py + ph - p.y) * 200) / ph) / 2),
     }
   }
   const origin = (i: number) => ({ x: offset + (card + gap) * i, y: h + 56 })
-  return { w, h, px, py, pw, ph, card, cw, ch, drawer, count, coord, drop, origin }
+  const stride = (card + gap) * count
+  return { w, h, pw, ph, card, cw, ch, drawer, count, coord, drop, origin, canvas, zoomAt, pan, stride }
 }
 export type Geometry = ReturnType<typeof geometry>
 export type LibraryGame = Pick<Game, 'id' | 'name' | 'cover_url' | 'status' | 'company' | 'aliases' | 'is_nsfw'>

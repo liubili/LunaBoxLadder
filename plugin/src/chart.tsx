@@ -60,8 +60,16 @@ export function background(p: Palette = {}) {
     stops: p.start || p.end || p.strength ? [left, right] : [left, { color: 'appBg@0.01' }, right],
   }
 }
-export function axes(b: Board, geo: Geometry, edit: () => void, t: (key: string) => string) {
-  const { w, h, px, py, pw, ph, coord } = geo
+export function axes(
+  b: Board,
+  geo: Geometry,
+  edit: () => void,
+  t: (key: string) => string,
+  zoom?: (anchor: Point) => (e: { dy: number; precise?: boolean; scale?: number }) => void,
+  pan?: (delta: { dx: number; dy: number }) => void,
+) {
+  const { w, h, px, py, pw, ph, coord, left, top: offsetY } = geo.canvas
+  const divisions = 8 * 2 ** Math.floor(Math.log2(pw / (geo.w - 2 * px)))
   const o = coord({ x: b.zx, y: b.zy })
   const x = Math.round(o.x),
     y = Math.round(o.y)
@@ -94,6 +102,7 @@ export function axes(b: Board, geo: Geometry, edit: () => void, t: (key: string)
         align="center"
         justify="center"
         onPress={edit}
+        onWheel={zoom?.({ x: geo.canvas.left + left + size / 2, y: offsetY + center })}
         label={b[dir] + ' · ' + t('axes')}
         hoverBackground="accentSoft"
         radius={6}
@@ -107,19 +116,23 @@ export function axes(b: Board, geo: Geometry, edit: () => void, t: (key: string)
   return (
     <>
       <Box {...at(px, py, pw, ph)} gradient={background(b.palette)} />
-      {Array.from({ length: 9 }, (_, i) => {
-        const a = i * 12.5,
+      {Array.from({ length: divisions + 1 }, (_, i) => {
+        const a = (i * 100) / divisions,
           p = coord({ x: a, y: a })
+        const showX = p.x + left >= -18 && p.x + left <= geo.w + 18
+        const showY = p.y + offsetY >= -9 && p.y + offsetY <= geo.h + 9
+        if (!showX && !showY) return null
         return (
           <>
-            {a !== b.zx && (
+            {showX && a !== b.zx && (
               <Box {...at(p.x, py, 1, ph)} background={(b.palette?.axis ?? 'textMuted') + '@0.105'} />
             )}
-            {a !== b.zy && (
+            {showY && a !== b.zy && (
               <Box {...at(px, p.y, pw, 1)} background={(b.palette?.axis ?? 'textMuted') + '@0.105'} />
             )}
-            {i > 0 &&
-              i < 8 &&
+            {showX &&
+              i > 0 &&
+              i < divisions &&
               i % 2 === 0 &&
               a !== b.zx &&
               p.x > px + leftSpace + 18 &&
@@ -129,7 +142,7 @@ export function axes(b: Board, geo: Geometry, edit: () => void, t: (key: string)
                   <Text text={String(value(a, b.zx))} size="xs" tone="faint" color={b.palette?.axis} />
                 </Box>
               )}
-            {i > 0 && i < 8 && i % 2 === 0 && a !== b.zy && ph >= 228 && (
+            {showY && i > 0 && i < divisions && i % 2 === 0 && a !== b.zy && ph >= 228 && (
               <Box {...at(x + (b.zx === 0 ? 7 : -40), p.y - 9, 34, 18)} align={b.zx === 0 ? 'start' : 'end'}>
                 <Text text={String(value(a, b.zy))} size="xs" tone="faint" color={b.palette?.axis} />
               </Box>
@@ -149,6 +162,27 @@ export function axes(b: Board, geo: Geometry, edit: () => void, t: (key: string)
       {midX && midY && (
         <Box {...at(x + 7, y + 4, 18, 18)}>
           <Text text="0" color={b.palette?.axis} tone="muted" size="xs" />
+        </Box>
+      )}
+      {/* 2.2 的滚轮事件没有光标坐标。空白处按所在区域缩放，卡片用自己的坐标。 */}
+      {zoom && (
+        <Box {...at(-left, -offsetY, geo.w, geo.h)}>
+          {Array.from({ length: 12 * 8 }, (_, i) => {
+            const x = i % 12,
+              y = Math.floor(i / 12)
+            const x0 = Math.round((x * geo.w) / 12),
+              y0 = Math.round((y * geo.h) / 8)
+            const x1 = Math.round(((x + 1) * geo.w) / 12),
+              y1 = Math.round(((y + 1) * geo.h) / 8)
+            return (
+              <Box
+                k={'zoom-' + i}
+                {...at(x0, y0, x1 - x0, y1 - y0)}
+                onWheel={zoom({ x: (x0 + x1) / 2, y: (y0 + y1) / 2 })}
+                onPan={pan}
+              />
+            )
+          })}
         </Box>
       )}
       {title('top', value(100, b.zy))}
@@ -172,15 +206,16 @@ export function gameCard(
   g: LibraryGame,
   i: number,
   placed: boolean,
-  grab: Grab,
+  grab: Grab | undefined,
   groupName?: string,
   collection?: LibraryGame[],
+  offset = 0,
 ) {
   const { card: w, cw, ch, origin } = geo,
     pos = origin(i)
   return (
     <Tooltip content={g.name + (g.company ? ' · ' + g.company : '')}>
-      <Box k={'lib' + g.id} {...at(pos.x, pos.y - geo.h, w, ch)} radius={10} background="cardBg">
+      <Box k={'lib' + g.id} {...at(pos.x + offset, 0, w, ch)} radius={10} background="cardBg">
         {collection?.length ? combinedCover(collection, w, cw) : cover(g, w, cw)}
         <Column paddingX={7} paddingTop={2} gap={0}>
           <Text text={g.name} weight="semibold" tone="strong" maxLines={1} size="sm" />
@@ -206,7 +241,7 @@ export function gameCard(
             <Icon name="check" size={14} color="white" />
           </Box>
         )}
-        {grab(g.id, 'lib', pos, w, ch, true)}
+        {grab?.(g.id, 'lib', pos, w, ch, true)}
       </Box>
     </Tooltip>
   )
@@ -226,21 +261,27 @@ export function markers(
     text = style === 'title'
   const side = Math.round(52 * scale)
   const font = Math.round(14 * scale)
-  const w = Math.round((full ? 100 : 112) * scale)
-  const ch = full ? Math.min(Math.round(w * 1.2), geo.h - 54) : side
-  const h = (text ? 0 : ch) + (full ? 40 : Math.ceil(font * 1.5) + 2)
+  const base = Math.round((full ? 100 : 112) * scale)
+  const ch = full ? Math.min(Math.round(base * 1.2), geo.h - 54) : side
+  const { left, top, w: worldWidth, h: worldHeight } = geo.canvas
   return b.points.map((p) => {
     const series = p.series
-    const batch = series?.ids.map((id) => games.get(id)).filter((g): g is LibraryGame => !!g)
-    const g = batch?.[0] ?? games.get(p.id)
+    const titleWidth = series ? (Array.from(series.name).length + 1) * font : 0
+    const w = series && !full ? clamp(titleWidth, base, Math.round(220 * scale)) : base
+    const lines = series && titleWidth > w ? 2 : 1
+    const h = (text ? 0 : ch) + (full ? 40 : Math.ceil(font * 1.5) * lines + 2)
     const c = geo.coord(p)
     const pos = {
-      x: Math.round(clamp(c.x - w / 2, 6, geo.w - w - 6)),
-      y: Math.round(clamp(c.y - h / 2, 6, geo.h - h - 6)),
+      x: Math.round(clamp(c.x - w / 2, left + 6, left + worldWidth - w - 6)),
+      y: Math.round(clamp(c.y - h / 2, top + 6, top + worldHeight - h - 6)),
     }
+    if (pos.x + w <= 0 || pos.x >= geo.w || pos.y + h <= 0 || pos.y >= geo.h) return null
+    const batch = series?.ids.map((id) => games.get(id)).filter((g): g is LibraryGame => !!g)
+    const g = batch?.[0] ?? games.get(p.id)
     const name = series?.name || g?.name || t('missing')
     const hint =
       name +
+      (series ? '\n' + t('collectionCount', { n: series.ids.length }) : '') +
       '   (' +
       value(p.x, b.zx) +
       ', ' +
@@ -251,7 +292,7 @@ export function markers(
           batch
             .slice(0, 6)
             .map((g) => g.name)
-            .join(' · ') +
+            .join('\n') +
           (batch.length > 6 ? ' …' : '')
         : '')
     return (
@@ -276,22 +317,11 @@ export function markers(
           )}
           {full ? (
             <Column width="full" paddingX={6} paddingTop={2} height={40}>
-              <Text text={name} size="sm" weight="semibold" maxLines={1} />
-              <Text
-                text={series ? t('seriesCount', { n: series.ids.length }) : g?.company || '—'}
-                size="xs"
-                tone="muted"
-                maxLines={1}
-              />
+              <Text text={name} size="sm" weight="semibold" wrap={!!series} maxLines={series ? 2 : 1} />
+              {!series && <Text text={g?.company || '—'} size="xs" tone="muted" maxLines={1} />}
             </Column>
           ) : (
-            <Text
-              text={series ? t('nGames', { n: series.ids.length }) + ' · ' + name : name}
-              size={font}
-              weight="semibold"
-              tone="strong"
-              maxLines={1}
-            />
+            <Text text={name} size={font} weight="semibold" tone="strong" wrap={lines > 1} maxLines={lines} />
           )}
           {grab(p.id, 'pin', pos, w, h, false)}
         </Box>

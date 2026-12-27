@@ -4,6 +4,7 @@
   "browse": "Search and filter",
   "count": "{n} entries",
   "undo": "Undo",
+  "resetView": "{n}% · Reset",
   "axes": "Axes",
   "show": "Show covers",
   "hide": "Titles only",

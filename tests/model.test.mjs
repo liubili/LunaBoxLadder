@@ -15,6 +15,7 @@ import {
   putBoard,
   members,
   defaults,
+  overview,
   geometry,
   library,
   percent,
@@ -41,10 +42,19 @@ test('均分位置按当前名次覆盖整轴，同分、系列、零点和另�
     const other = axis === 'x' ? 'y' : 'x'
     const next = distribute(board, axis)
     const rows = ordered(next, axis)
-    assert.deepEqual(rows.map((p) => p.id), ['c', 'd', 'b', 'a'])
+    assert.deepEqual(
+      rows.map((p) => p.id),
+      ['c', 'd', 'b', 'a'],
+    )
     const coords = [0, 100 / 3, 200 / 3, 100]
-    assert.deepEqual(rows.map((p) => p[axis]), axis === 'x' ? coords : coords.reverse())
-    assert.deepEqual(next.points.map((p) => [p.id, p[other]]), board.points.map((p) => [p.id, p[other]]))
+    assert.deepEqual(
+      rows.map((p) => p[axis]),
+      axis === 'x' ? coords : coords.reverse(),
+    )
+    assert.deepEqual(
+      next.points.map((p) => [p.id, p[other]]),
+      board.points.map((p) => [p.id, p[other]]),
+    )
     assert.deepEqual(next.points[1].series, board.points[1].series)
     assert.deepEqual(next.unranked, board.unranked)
     assert.equal(distribute(next, axis), next)
@@ -216,6 +226,35 @@ test('展开后保持全宽，所有卡片和坐标都在界内', () => {
             assert.deepEqual(view.drop(view.coord({ x, y })), { x, y })
           }
     }
+})
+test('缩放保持锚点，平移限制在图内，拖放能还原实际坐标', () => {
+  for (const expanded of [true, false]) {
+    const area = { w: 1480, h: 870 }
+    const initial = geometry(area, expanded)
+    for (const point of [
+      { x: 0, y: 0 },
+      { x: 100, y: 100 },
+      { x: 23.5, y: 62 },
+    ]) {
+      const anchor = initial.coord(point)
+      const view = initial.zoomAt(anchor, 1.25)
+      const plot = geometry(area, expanded, undefined, view)
+      assert.ok(Math.abs(plot.coord(point).x - anchor.x) <= 0.51)
+      assert.ok(Math.abs(plot.coord(point).y - anchor.y) <= 0.51)
+      assert.deepEqual(plot.drop(anchor), point)
+      assert.deepEqual(plot.zoomAt(anchor, 0.8), overview)
+      const max = plot.zoomAt(anchor, 20)
+      assert.equal(max.zoom, 8)
+      const large = geometry(area, expanded, undefined, max)
+      assert.deepEqual(large.pan({ dx: 1e5, dy: -1e5 }), { x: 0, y: 7, zoom: 8 })
+      assert.equal(large.drop({ x: -5, y: 23 }), undefined)
+      const moved = geometry(area, expanded, undefined, large.pan({ dx: -24, dy: 15 }))
+      const center = { x: moved.w / 2, y: moved.h / 2 }
+      const result = moved.coord(moved.drop(center))
+      assert.ok(Math.abs(result.x - center.x) <= moved.pw / 400 + 0.01)
+      assert.ok(Math.abs(result.y - center.y) <= moved.ph / 400 + 0.01)
+    }
+  }
 })
 test('重复放置只更新原游戏，移除和撤销保持原记录不变', () => {
   const one = place(defaults, 'a', { x: 5, y: 18 })

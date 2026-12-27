@@ -182,6 +182,30 @@ export type Motion = {
   timer?: ReturnType<typeof setTimeout>
 }
 
+// 翻页时只画相邻的两页。快速反向滚动时，从当前画面接着滑。
+export function usePageSlide(index: number, list: LibraryGame[], count: number, open: boolean) {
+  const current = useRef(index)
+  const previous = useRef({ list, count, open })
+  const [position, paint] = useState(index)
+  const same =
+    previous.current.list === list && previous.current.count === count && previous.current.open === open
+  useEffect(() => {
+    previous.current = { list, count, open }
+    const from = same && open ? current.current : index
+    const start = Date.now()
+    let frame: ReturnType<typeof setTimeout>
+    const tick = () => {
+      const s = from === index ? 1 : Math.min(1, (Date.now() - start) / 210)
+      current.current = s === 1 ? index : from + (index - from) * s * s * (3 - 2 * s)
+      paint(current.current)
+      if (s < 1) frame = setTimeout(tick, 16)
+    }
+    tick()
+    return () => clearTimeout(frame)
+  }, [index, list, count, open])
+  return same && open ? position : index
+}
+
 export function useSlide(open: boolean) {
   const [progress, paint] = useState(0)
   const current = useRef(0)

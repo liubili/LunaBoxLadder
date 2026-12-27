@@ -17,6 +17,8 @@ import {
 import type { Context } from 'lunabox'
 import {
   geometry,
+  overview,
+  clamp,
   library,
   place,
   poolRows,
@@ -36,7 +38,7 @@ import { dialog, type Editor } from './edit'
 
 import { useQuick } from './quick'
 import { useFit } from './fit'
-import { createPreview, useShelf, pulse, type Preview, type Motion } from './motion'
+import { createPreview, usePageSlide, useShelf, pulse, type Preview, type Motion } from './motion'
 import { useAppearance, appearanceForm } from './settings'
 const storageKey = 'boards.v2'
 
@@ -107,9 +109,10 @@ function page(ctx: Context, preview: Preview, safeTop: number) {
   const histories = useRef(new Map<string, Board[]>())
   const undo = histories.current.get(sheet.id) ?? []
   const drag = useRef<Motion | undefined>(undefined)
-  const geo = geometry(area, shelf.progress, appearance.look)
+  const [view, setView] = useState(overview)
+  const geo = geometry(area, shelf.progress, appearance.look, view)
   // 临时展开时盖住图底部，收起时保留刚才的落点。固定后再给游戏库留出空间。
-  const plot = shelf.pinned ? geo : geometry(area, 0, appearance.look)
+  const plot = shelf.pinned ? geo : geometry(area, 0, appearance.look, view)
   const { w, h, count } = geo
   const targetAt = (p: Point) => (p.y > h ? undefined : plot.drop(p))
   const stop = () => {
@@ -199,6 +202,7 @@ function page(ctx: Context, preview: Preview, safeTop: number) {
     for (const id of histories.current.keys())
       if (!next.sheets.some((s) => s.id === id)) histories.current.delete(id)
     if (next.active !== sheet.id) {
+      setView(overview)
       turn(0)
       search('')
       choose('all')
@@ -237,7 +241,16 @@ function page(ctx: Context, preview: Preview, safeTop: number) {
   const narrow = w < 690
   const wideChart = quick.progress === 0
   const chartWidth = Math.round(w * (1 - 0.55 * quick.progress))
-  const animatedPlot = wideChart ? plot : geometry({ ...area, w: chartWidth }, 0, appearance.look)
+  const animatedPlot = wideChart ? plot : geometry({ ...area, w: chartWidth }, 0, appearance.look, view)
+  const canvas = animatedPlot.canvas
+  const zoom = (anchor: Point) => (e: { dy: number; precise?: boolean; scale?: number }) => {
+    if (drag.current || editor || !wideChart || quick.active) return
+    const factor = e.scale ?? (e.precise ? Math.exp(clamp(-e.dy / 300, -0.25, 0.25)) : 1.25 ** -Math.sign(e.dy))
+    if (Number.isFinite(factor) && factor > 0 && factor !== 1) setView(plot.zoomAt(anchor, factor))
+  }
+  const pan = (delta: { dx: number; dy: number }) => {
+    if (!drag.current && !editor) setView(plot.pan(delta))
+  }
 
   function finish(key: string) {
     const d = drag.current
@@ -356,8 +369,14 @@ function page(ctx: Context, preview: Preview, safeTop: number) {
             <Box
               k={key}
               {...at(left, top, sw, sh)}
-              label={collection?.name ?? games.get(id)?.name}
-              onWheel={isRow ? ({ dy }) => quick.wheel(source === 'pool', dy) : fromLibrary ? wheel : undefined}
+              label={series?.name ?? games.get(id)?.name}
+              onWheel={
+                isRow
+                  ? ({ dy }) => quick.wheel(source === 'pool', dy)
+                  : fromLibrary
+                    ? wheel
+                    : zoom(plot.coord(ranked.get(id)!))
+              }
               onPan={move}
               onPress={click}
               onContextMenu={() => {
@@ -377,7 +396,9 @@ function page(ctx: Context, preview: Preview, safeTop: number) {
     )
   }
 
-  const visible = list.slice(index * count, (index + 1) * count)
+  const position = usePageSlide(index, list, count, shelf.open)
+  const moving = position !== index
+  const visible = list.slice(Math.floor(position) * count, (Math.ceil(position) + 1) * count)
   const filterItems = [
     { key: 'all', label: t('all') },
     { key: 'new', label: t('new') },
@@ -391,10 +412,11 @@ function page(ctx: Context, preview: Preview, safeTop: number) {
     turn(Math.min(pages - 1, Math.max(0, index + n)))
   }
   const wheelAt = useRef(0)
-  const wheel = ({ dy }: { dy: number }) => {
-    if (!dy || Date.now() - wheelAt.current < 180) return
+  const wheel = ({ dx, dy }: { dx: number; dy: number }) => {
+    const delta = Math.abs(dx) > Math.abs(dy) ? dx : dy
+    if (!delta || drag.current || Date.now() - wheelAt.current < 150) return
     wheelAt.current = Date.now()
-    step(dy > 0 ? 1 : -1)
+    step(delta > 0 ? 1 : -1)
   }
 
   const hovering = shelf.mode === 'peek'
@@ -410,7 +432,11 @@ function page(ctx: Context, preview: Preview, safeTop: number) {
   const open = shelf.progress > 0
   const countTitle = t('count', { n: b.points.length })
   const showCompact = b.points.length > 110 || (b.points.length > 80 && (sizing || !wideChart))
-  const display = showCompact ? { ...appearance.look, style: 'title' as const } : appearance.look
+  const display = {
+    ...appearance.look,
+    style: showCompact ? ('title' as const) : appearance.look.style,
+    scale: appearance.look.scale * Math.min(1.5, Math.sqrt(view.zoom)),
+  }
   return (
     <Column k="ladder" width="full" height="full" paddingTop={safeTop} clip>
       <Row width="full" height={38} paddingX={12} align="center" gap={6} shrink={0}>
@@ -528,7 +554,16 @@ function page(ctx: Context, preview: Preview, safeTop: number) {
               pointerEvents={wideChart ? 'auto' : 'none'}
               clip
             >
-              {axes(b, animatedPlot, editAxes, t)}
+              <Box {...at(canvas.left, canvas.top, canvas.w, canvas.h)}>
+                {axes(
+                  b,
+                  animatedPlot,
+                  editAxes,
+                  t,
+                  wideChart ? zoom : undefined,
+                  view.zoom > 1 ? pan : undefined,
+                )}
+              </Box>
               {!b.points.length && wideChart && (
                 <Column
                   {...at(w / 2 - 140, plot.h / 2 - 65, 280, 44)}
@@ -542,6 +577,17 @@ function page(ctx: Context, preview: Preview, safeTop: number) {
                 </Column>
               )}
               {markers(b, animatedPlot, games, display, grab, t)}
+              {wideChart && view.zoom > 1 && (
+                <Box position="absolute" top={10} right={12}>
+                  <Button
+                    k="reset-view"
+                    size="sm"
+                    variant="secondary"
+                    label={t('resetView', { n: Math.round(view.zoom * 100) })}
+                    onPress={() => setView(overview)}
+                  />
+                </Box>
+              )}
             </Box>
           )}
           {quick.progress > 0 && (
@@ -554,7 +600,14 @@ function page(ctx: Context, preview: Preview, safeTop: number) {
             </Box>
           )}
           {wideChart && !quick.active && (
-            <Box k="shelf" {...at(0, h, w, geo.drawer)} background="appBg" onPress={pin}>
+            <Box
+              k="shelf"
+              {...at(0, h, w, geo.drawer)}
+              background="appBg"
+              onPress={pin}
+              onWheel={open ? wheel : undefined}
+              clip
+            >
               {!editor &&
                 !sizing &&
                 !animating &&
@@ -673,20 +726,29 @@ function page(ctx: Context, preview: Preview, safeTop: number) {
                     />
                     <IconButton k="close" icon="chevron-down" label={t('fold')} onPress={close} />
                   </Row>
-                  {visible.map((g, i) =>
-                    gameCard(
-                      geo,
-                      g,
-                      i,
-                      ranked.has(g.id),
-                      grab,
-                      ranked.get(g.id)?.series?.name,
-                      collections
-                        .get(g.id)
-                        ?.ids.map((mid) => games.get(mid))
-                        .filter((game): game is LibraryGame => !!game),
-                    ),
-                  )}
+                  <Box {...at((w - geo.stride) / 2, geo.origin(0).y - h, geo.stride, geo.ch)} clip>
+                    {visible.map((g, i) => {
+                      const page = Math.floor(position) + Math.floor(i / count)
+                      const offset =
+                        Math.round((page - position) * geo.stride) - Math.round((w - geo.stride) / 2)
+                      const slot = i % count
+                      const x = geo.origin(slot).x + offset
+                      if (x + geo.card <= 0 || x >= geo.stride) return null
+                      return gameCard(
+                        geo,
+                        g,
+                        slot,
+                        ranked.has(g.id),
+                        moving ? undefined : grab,
+                        ranked.get(g.id)?.series?.name,
+                        collections
+                          .get(g.id)
+                          ?.ids.map((mid) => games.get(mid))
+                          .filter((game): game is LibraryGame => !!game),
+                        offset,
+                      )
+                    })}
+                  </Box>
                   {!visible.length && (
                     <Box {...at(0, 57, w, geo.ch)} align="center" justify="center">
                       <Text

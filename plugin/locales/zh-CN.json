@@ -3,6 +3,7 @@
   "library": "游戏库",
   "count": "{n} 项",
   "undo": "撤销",
+  "resetView": "{n}% · 还原",
   "axes": "坐标轴",
   "show": "显示封面",
   "hide": "精简为标题",
