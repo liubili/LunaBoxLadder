@@ -57,7 +57,7 @@ export function dialog(
     return panel(ctx, b, games, e, key, set, save, book, commit)
   if (e.mode === 'settings')
     return (
-      <Box k={key} modal label={t('settings')} maxWidth={452} gap={12} onClose={close}>
+      <Box k={key} modal label={t('settings')} maxWidth={512} gap={12} onClose={close}>
         {header(t('settings'))}
         {appearanceForm(ctx, appearance)}
       </Box>

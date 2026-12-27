@@ -1,15 +1,7 @@
 import { Box, Row, Column, Icon, Image, Text, Tooltip } from 'lunabox'
 import type { VNode } from 'lunabox'
-import {
-  clamp,
-  value,
-  type Appearance,
-  type Palette,
-  type Board,
-  type Geometry,
-  type LibraryGame,
-  type Point,
-} from './model'
+import { axisLayout, type Marker } from './layout'
+import { value, type Palette, type Board, type Geometry, type LibraryGame, type Point } from './model'
 
 // LunaBox 2.2 的侧栏和按钮只能选择内置单色图标。三条横线由长到短，和插件图标对应。
 export const ladderGlyph = 'filter-variant'
@@ -60,72 +52,22 @@ export function background(p: Palette = {}) {
     stops: p.start || p.end || p.strength ? [left, right] : [left, { color: 'appBg@0.01' }, right],
   }
 }
-type Bounds = Point & { w: number; h: number }
-
-// 轴名沿图边缘就近避开卡片，游戏本身仍在原来的坐标上。
-function labelPosition(label: Bounds, vertical: boolean, limit: number, occupied: Bounds[]) {
-  const start = vertical ? label.x : label.y
-  const length = vertical ? label.w : label.h
-  const obstacles = occupied
-    .filter((r) =>
-      vertical
-        ? r.y < label.y + label.h && r.y + r.h > label.y
-        : r.x < label.x + label.w && r.x + r.w > label.x,
-    )
-    .map((r) => (vertical ? [r.x, r.x + r.w] : [r.y, r.y + r.h]))
-  const free = (at: number) =>
-    at >= 6 && at + length <= limit - 6 && obstacles.every(([a, b]) => at + length + 6 <= a || at >= b + 6)
-  if (free(start)) return label
-  const at = obstacles
-    .flatMap(([a, b]) => [a - length - 6, b + 6])
-    .sort((a, b) => Math.abs(a - start) - Math.abs(b - start))
-    .find(free)
-  if (at === undefined) return label
-  return vertical ? { ...label, x: at } : { ...label, y: at }
-}
-
 export function axes(
   b: Board,
   geo: Geometry,
-  bounds: Bounds[],
   edit: (() => void) | undefined,
   t: (key: string) => string,
   zoom?: (anchor: Point) => (e: { dy: number; precise?: boolean; scale?: number }) => void,
   pan?: (delta: { dx: number; dy: number }) => void,
 ) {
-  const { w, h, px, py, pw, ph, coord, left, top: offsetY } = geo.canvas
-  const divisions = 8 * 2 ** Math.floor(Math.log2(pw / (geo.w - 2 * px)))
-  const o = coord({ x: b.zx, y: b.zy })
-  const x = Math.round(o.x),
-    y = Math.round(o.y)
+  const { w, px, py, pw, ph, coord, left, top: offsetY } = geo.canvas
+  const divisions = 8 * 2 ** Math.floor(Math.log2(geo.view.zoom))
+  const { x, y, top, bottom, leftSpace, rightSpace, labels } = axisLayout(b, geo.canvas)
   const midX = b.zx === 50,
     midY = b.zy === 50
-  const width = (dir: keyof typeof colors) =>
-    Math.min(Math.floor(pw / 3.4), Math.max(60, Array.from(b[dir]).length * 17 + 16))
-  const l = width('left'),
-    r = width('right')
-  const top = width('top'),
-    bottom = width('bottom')
-  const corner = midY ? 0 : (b.zy === 0 ? bottom : top) + 8
-  const leftSpace = l + 6 + (b.zx === 0 ? corner : 0)
-  const rightSpace = r + 6 + (b.zx === 100 ? corner : 0)
-  const occupied = bounds.slice()
   const title = (dir: keyof typeof colors, n: number) => {
-    const vertical = dir === 'top' || dir === 'bottom'
-    const size = width(dir)
-    const left = vertical
-      ? clamp(x - Math.floor(size / 2), px + 4, w - size - px - 4)
-      : dir === 'left'
-        ? px + leftSpace - size - 3
-        : w - px - rightSpace + 3
-    const center = dir === 'top' ? py + 24 : dir === 'bottom' ? h - py - 24 : clamp(y, py + 24, h - py - 24)
-    const label = labelPosition(
-      { x: left, y: center - 22, w: size, h: 44 },
-      vertical,
-      vertical ? w : h,
-      occupied,
-    )
-    occupied.push(label)
+    const label = labels[dir]
+    const size = label.w
     const bottom = dir === 'bottom'
     const num = <Text text={String(n)} size="xs" tone="muted" color={b.palette?.axis} maxLines={1} />
     return (
@@ -233,6 +175,7 @@ export type Grab = (
   w: number,
   h: number,
   fromLibrary: boolean,
+  marker?: Marker,
 ) => VNode
 export function gameCard(
   geo: Geometry,
@@ -279,46 +222,109 @@ export function gameCard(
   return grab ? <Tooltip content={g.name + (g.company ? ' · ' + g.company : '')}>{card}</Tooltip> : card
 }
 
+// 先画所有引线再画标题，避免折线压在文字上。坐标圆点始终留在原处。
+function lead(m: Marker, geo: Geometry, dense: boolean) {
+  const x = Math.round(m.anchor.x + geo.canvas.left),
+    y = Math.round(m.anchor.y + geo.canvas.top)
+  const toRight = m.x + m.w / 2 > m.anchor.x
+  const end = Math.round(m.x + geo.canvas.left + (toRight ? 0 : m.w))
+  const row = Math.round(m.y + geo.canvas.top + m.h / 2)
+  if (Math.max(x, end) < 0 || Math.min(x, end) > geo.w || Math.max(y, row) < 0 || Math.min(y, row) > geo.h)
+    return null
+  const color = toRight ? colors.right : colors.left
+  const bend = dense ? end : x + Math.round((end - x) * 0.42)
+  const turn = Math.abs(row - y) > 1
+  const segment = (a: number, b: number, c: number, d: number) => (
+    <Box
+      {...at(Math.min(a, c), Math.min(b, d), Math.abs(c - a) + 1, Math.abs(d - b) + 1)}
+      background={color}
+      opacity={0.66}
+      pointerEvents="none"
+    />
+  )
+  return (
+    <>
+      {segment(x, y, turn ? bend : end, y)}
+      {turn && segment(bend, y, bend, row)}
+      {turn && bend !== end && segment(bend, row, end, row)}
+      <Box
+        k={'dot-' + m.entry.id}
+        {...at(x - 4, y - 4, 9, 9)}
+        radius="full"
+        background={color}
+        border={1}
+        borderColor="appBg"
+        pointerEvents="none"
+      />
+    </>
+  )
+}
+
 export function markers(
   b: Board,
   geo: Geometry,
   games: Map<string, LibraryGame>,
-  look: Appearance,
+  layout: Marker[],
   grab: Grab | undefined,
   t: (key: string, params?: Record<string, number>) => string,
 ) {
-  const scale = look.scale / 100
-  const style = look.style
-  const full = style === 'full',
-    text = style === 'title'
-  const side = Math.round(52 * scale)
-  const font = Math.round(14 * scale)
-  const base = Math.round((full ? 100 : 112) * scale)
-  const ch = full ? Math.min(Math.round(base * 1.2), geo.h - 54) : side
-  const { left, top, w: worldWidth, h: worldHeight } = geo.canvas
-  const bounds: Bounds[] = []
-  const nodes = b.points.map((p) => {
+  const dense = layout.length > 110
+  const nodes = layout.map((m) => {
+    const { entry: p, w, h, font, lines, kind, card } = m
     const series = p.series
-    const titleWidth = series ? (Array.from(series.name).length + 1) * font : 0
-    const w = series && !full ? clamp(titleWidth, base, Math.round(220 * scale)) : base
-    const lines = series && titleWidth > w ? 2 : 1
-    const h = (text ? 0 : ch) + (full ? 40 : Math.ceil(font * 1.5) * lines + 2)
-    const c = geo.coord(p)
-    const pos = {
-      x: Math.round(clamp(c.x - w / 2, left + 6, left + worldWidth - w - 6)),
-      y: Math.round(clamp(c.y - h / 2, top + 6, top + worldHeight - h - 6)),
-    }
-    bounds.push({ x: pos.x - left, y: pos.y - top, w, h })
+    const pos = { x: m.x + geo.canvas.left, y: m.y + geo.canvas.top }
     if (pos.x + w <= 0 || pos.x >= geo.w || pos.y + h <= 0 || pos.y >= geo.h) return null
     const batch = series?.ids.map((id) => games.get(id)).filter((g): g is LibraryGame => !!g)
     const g = batch?.[0] ?? games.get(p.id)
     const name = series?.name || g?.name || t('missing')
-    if (!grab && text)
-      return (
-        <Box {...at(pos.x, pos.y, w, h)} align="center" justify="center">
-          <Text text={name} size={font} weight="semibold" tone="strong" wrap={lines > 1} maxLines={lines} />
-        </Box>
-      )
+    const full = kind === 'full',
+      strip = kind === 'strip'
+    const side = m.cover,
+      ch = full ? h - 40 : side
+    const thumb = side > 0 && (
+      <Box width={side} height={ch} radius={full ? undefined : 6} clip shrink={0}>
+        {g ? combinedCover(batch ?? [g], side, ch) : <Icon name="image-off" tone="muted" size={20} />}
+      </Box>
+    )
+    const accent = m.x + w / 2 > m.anchor.x ? colors.right : colors.left
+    const node = (
+      <Box
+        k={'point' + p.id}
+        {...at(pos.x, pos.y, w, h)}
+        align="center"
+        justify="center"
+        gap={kind === 'small' ? 2 : 0}
+        radius={full ? 10 : strip || card ? 7 : undefined}
+        background={full || strip || card ? 'cardBg' : undefined}
+        border={strip || card ? 1 : undefined}
+        borderColor={m.link ? { color: accent, alpha: 0.32 } : 'textMuted@0.22'}
+        paddingX={card ? 7 : 0}
+        clip={full || strip || card}
+      >
+        {strip ? (
+          <Row width="full" align="center" paddingX={4} gap={8}>
+            {thumb}
+            <Column grow={1} basis={0} minWidth={0} paddingRight={4}>
+              <Text text={name} size={Math.max(11, font - 1)} weight="semibold" tone="strong" maxLines={1} />
+            </Column>
+          </Row>
+        ) : (
+          <>
+            {thumb}
+            {full ? (
+              <Column width="full" paddingX={6} paddingTop={2} height={40}>
+                <Text text={name} size="sm" weight="semibold" wrap={!!series} maxLines={series ? 2 : 1} />
+                {!series && <Text text={g?.company || '—'} size="xs" tone="muted" maxLines={1} />}
+              </Column>
+            ) : (
+              <Text text={name} size={font} weight="semibold" tone="strong" wrap={lines > 1} maxLines={lines} />
+            )}
+          </>
+        )}
+        {grab?.(p.id, 'pin', pos, w, h, false, m)}
+      </Box>
+    )
+    if (!grab) return node
     const hint =
       name +
       (series ? '\n' + t('collectionCount', { n: series.ids.length }) : '') +
@@ -335,38 +341,12 @@ export function markers(
             .join('\n') +
           (batch.length > 6 ? ' …' : '')
         : '')
-    return (
-      <Tooltip content={hint}>
-        <Box
-          k={'point' + p.id}
-          {...at(pos.x, pos.y, w, h)}
-          align="center"
-          justify="center"
-          gap={full ? 0 : 2}
-          radius={full ? 10 : undefined}
-          background={full ? 'cardBg' : undefined}
-        >
-          {!text && (
-            <Box width={full ? w : side} height={ch} radius={full ? undefined : 7} clip shrink={0}>
-              {g ? (
-                combinedCover(batch ?? [g], full ? w : side, ch)
-              ) : (
-                <Icon name="image-off" tone="muted" size={20} />
-              )}
-            </Box>
-          )}
-          {full ? (
-            <Column width="full" paddingX={6} paddingTop={2} height={40}>
-              <Text text={name} size="sm" weight="semibold" wrap={!!series} maxLines={series ? 2 : 1} />
-              {!series && <Text text={g?.company || '—'} size="xs" tone="muted" maxLines={1} />}
-            </Column>
-          ) : (
-            <Text text={name} size={font} weight="semibold" tone="strong" wrap={lines > 1} maxLines={lines} />
-          )}
-          {grab?.(p.id, 'pin', pos, w, h, false)}
-        </Box>
-      </Tooltip>
-    )
+    return <Tooltip content={hint}>{node}</Tooltip>
   })
-  return { nodes, bounds }
+  return (
+    <>
+      {layout.map((m) => m.link && lead(m, geo, dense))}
+      {nodes}
+    </>
+  )
 }

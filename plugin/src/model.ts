@@ -271,7 +271,20 @@ export function percent(v: number, zero: Zero) {
   return clamp(zero + v / (zero === 50 ? 2 : 1))
 }
 
-export type Appearance = { style: 'small' | 'full' | 'title'; scale: number; library: number }
+export type MoveMode = 'free' | Axis
+export function constrain(target: Point, mode: MoveMode, original?: Point): Point {
+  if (mode === 'x') return { x: target.x, y: original?.y ?? 50 }
+  if (mode === 'y') return { x: original?.x ?? 50, y: target.y }
+  return target
+}
+
+export type Appearance = {
+  style: 'small' | 'full' | 'title' | 'smart'
+  level?: 'low' | 'medium' | 'high'
+  titleStyle?: 'text' | 'card'
+  scale: number
+  library: number
+}
 export const normal: Appearance = { style: 'small', scale: 100, library: 120 }
 export const lip = 30
 // 以可见区域的宽高为单位记录偏移，窗口和抽屉改变大小时保留视图中心。

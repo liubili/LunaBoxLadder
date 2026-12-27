@@ -17,6 +17,8 @@ import {
 import type { Context } from 'lunabox'
 import {
   geometry,
+  constrain,
+  type MoveMode,
   overview,
   clamp,
   library,
@@ -36,6 +38,7 @@ import {
   type View,
 } from './model'
 import { at, axes, gameCard, ladderGlyph, markers, type Grab } from './chart'
+import { layoutMarkers } from './layout'
 import { dialog, type Editor } from './edit'
 
 import { useQuick } from './quick'
@@ -112,12 +115,19 @@ function page(ctx: Context, preview: Preview, safeTop: number) {
   const undo = histories.current.get(sheet.id) ?? []
   const drag = useRef<Motion | undefined>(undefined)
   const [view, setView] = useState(overview)
+  const [moveMode, setMoveMode] = useState<MoveMode>(() => {
+    const saved = ctx.storage.get<string>('move-mode')
+    return saved === 'x' || saved === 'y' ? saved : 'free'
+  })
   const panning = usePan(preview, setView)
   const geo = geometry(area, shelf.progress, appearance.look, view)
   // 临时展开时盖住图底部，收起时保留刚才的落点。固定后再给游戏库留出空间。
   const plot = shelf.pinned ? geo : geometry(area, 0, appearance.look, view)
   const { w, h, count } = geo
-  const targetAt = (p: Point) => (p.y > h ? undefined : plot.drop(p))
+  const targetAt = (p: Point, id: string) => {
+    const target = p.y > h ? undefined : plot.drop(p)
+    return target && constrain(target, moveMode, ranked.get(id))
+  }
   const stop = () => {
     panning.finish()
     if (drag.current?.timer) clearTimeout(drag.current.timer)
@@ -242,7 +252,12 @@ function page(ctx: Context, preview: Preview, safeTop: number) {
     (ids, pool, initialName) =>
       edit({ mode: 'series', ids, pool, initialName, page: 0, query: '', selected: true }),
   )
-  const narrow = w < 690
+  const narrow = w < 810
+  const selectMove = (key: MoveMode) => {
+    stop()
+    ctx.storage.set('move-mode', key)
+    setMoveMode(key)
+  }
   const wideChart = quick.progress === 0
   const chartWidth = Math.round(w * (1 - 0.55 * quick.progress))
   const animatedPlot = wideChart ? plot : geometry({ ...area, w: chartWidth }, 0, appearance.look, view)
@@ -283,13 +298,13 @@ function page(ctx: Context, preview: Preview, safeTop: number) {
       if (target) quick.insert(d.id, target.slot)
       return
     }
-    const target = targetAt(end)
+    const target = targetAt(end, d.id)
     stop()
     if (target) persist(place(b, d.id, target, collections.get(d.id)), b)
     if (end.y < h || end.x < 0 || end.x > w || end.y > area.h) shelf.leave()
   }
 
-  const grab: Grab = (id, source, pos, cw, ch, fromLibrary) => {
+  const grab: Grab = (id, source, pos, cw, ch, fromLibrary, marker) => {
     const collection = fromLibrary ? collections.get(id) : undefined
     const series = ranked.get(id)?.series ?? collection
     const covers = (series?.ids ?? [id])
@@ -318,21 +333,22 @@ function page(ctx: Context, preview: Preview, safeTop: number) {
             sh = Math.round((ch * (row + 1)) / lines) - top
           const key = source + id + '-' + i
           const move = ({ dx, dy }: { dx: number; dy: number }) => {
+            if (marker && ((moveMode === 'x' && !dx) || (moveMode === 'y' && !dy))) return
             if (panning.active) panning.finish()
             if (drag.current?.key !== key) {
               if (drag.current) stop()
               drag.current = {
                 key,
                 id,
-                pos: { x: pos.x + left + sw / 2, y: pos.y + top + sh / 2 },
+                pos: marker ? plot.coord(marker.entry) : { x: pos.x + left + sw / 2, y: pos.y + top + sh / 2 },
                 dx: 0,
                 dy: 0,
                 last: 0,
               }
             }
             const d = drag.current!
-            d.dx += dx
-            d.dy += dy
+            if (!marker || moveMode !== 'y') d.dx += dx
+            if (!marker || moveMode !== 'x') d.dy += dy
             if (Math.abs(d.dx) + Math.abs(d.dy) < 3 && !d.timer) return
             const x = d.pos.x + d.dx,
               y = d.pos.y + d.dy
@@ -350,13 +366,14 @@ function page(ctx: Context, preview: Preview, safeTop: number) {
                 label: target ? '#' + (target.index + 1) : t('cancel'),
               })
             } else {
-              const target = targetAt({ x, y })
+              const target = targetAt({ x, y }, id)
+              const ghost = target && moveMode !== 'free' ? plot.coord(target) : { x, y }
               preview.move({
                 games: covers,
                 name: series?.name,
-                right: Math.round(w - x),
-                bottom: Math.round(area.h - y),
-                look: display,
+                right: Math.round(w - ghost.x),
+                bottom: Math.round(area.h - ghost.y),
+                look: marker ? { ...display, style: marker.kind === 'strip' ? 'small' : marker.kind } : display,
                 valid: !!target,
                 label: target ? value(target.x, b.zx) + '  ·  ' + value(target.y, b.zy) : t('cancel'),
               })
@@ -431,7 +448,7 @@ function page(ctx: Context, preview: Preview, safeTop: number) {
         g,
         slot,
         ranked.has(g.id),
-        moving ? undefined : grab,
+        moving || sizing || editor ? undefined : grab,
         ranked.get(g.id)?.series?.name,
         collections
           .get(g.id)
@@ -494,26 +511,38 @@ function page(ctx: Context, preview: Preview, safeTop: number) {
   const showCompact = b.points.length > 110 || (b.points.length > 80 && (sizing || !wideChart))
   const display = {
     ...appearance.look,
-    style: showCompact ? ('title' as const) : appearance.look.style,
+    style: showCompact && appearance.look.style !== 'smart' ? ('title' as const) : appearance.look.style,
     scale: appearance.look.scale * Math.min(1.5, Math.sqrt(view.zoom)),
   }
+  // 坐标在整张图上排一次。拖动画布只改变可见范围，不重算引线与卡片位置。
+  const layout = useMemo(
+    () => (quick.progress === 1 ? [] : layoutMarkers(b, animatedPlot, games, display)),
+    [
+      b,
+      games,
+      appearance.look,
+      display.style,
+      display.scale,
+      animatedPlot.pw,
+      animatedPlot.ph,
+      quick.progress === 1,
+    ],
+  )
   function renderChart(frame: Geometry, interactive: boolean) {
     const { canvas } = frame
-    const { nodes, bounds } = markers(b, frame, games, display, interactive ? grab : undefined, t)
     return (
       <>
         <Box {...at(canvas.left, canvas.top, canvas.w, canvas.h)}>
           {axes(
             b,
             frame,
-            bounds,
             interactive ? editAxes : undefined,
             t,
             interactive ? zoom : undefined,
             interactive && view.zoom > 1 ? pan : undefined,
           )}
         </Box>
-        {nodes}
+        {markers(b, frame, games, layout, interactive ? grab : undefined, t)}
       </>
     )
   }
@@ -531,7 +560,7 @@ function page(ctx: Context, preview: Preview, safeTop: number) {
           onPress={() => edit({ mode: 'sheets', page: Math.floor(book.sheets.indexOf(sheet) / 6) })}
         >
           {ladderIcon()}
-          <Box maxWidth={Math.max(80, Math.min(300, w - 565))}>
+          <Box maxWidth={Math.max(80, Math.min(300, w - 746))}>
             <Text text={sheet.name} weight="bold" tone="strong" size="lg" maxLines={1} />
           </Box>
           <Icon name="chevron-down" size={16} tone="muted" />
@@ -573,6 +602,43 @@ function page(ctx: Context, preview: Preview, safeTop: number) {
           quick.controls
         ) : (
           <>
+            {w < 700 ? (
+              <Row align="center" gap={2}>
+                <Text
+                  text={moveMode === 'free' ? t('move.xy') : moveMode.toUpperCase()}
+                  size="sm"
+                  weight="semibold"
+                  tone="accent"
+                />
+                <DropdownMenu
+                  k="move-mode"
+                  icon="chevron-down"
+                  size="sm"
+                  align="end"
+                  label={t('move.' + moveMode)}
+                  items={['free', 'x', 'y'].map((key) => ({
+                    key,
+                    label: t('move.' + key),
+                    icon: key === moveMode ? 'check' : undefined,
+                  }))}
+                  onSelect={(key) => {
+                    if (key === 'free' || key === 'x' || key === 'y') selectMove(key)
+                  }}
+                />
+              </Row>
+            ) : (
+              <Row align="center" gap={2}>
+                {(['free', 'x', 'y'] as const).map((key) => (
+                  <Button
+                    k={'move-' + key}
+                    size="sm"
+                    label={t('move.' + key)}
+                    variant={moveMode === key ? 'secondary' : 'ghost'}
+                    onPress={() => selectMove(key)}
+                  />
+                ))}
+              </Row>
+            )}
             <Button
               k="quick"
               label={t('quick')}
@@ -634,7 +700,7 @@ function page(ctx: Context, preview: Preview, safeTop: number) {
               pointerEvents={wideChart ? 'auto' : 'none'}
               clip
             >
-              {renderChart(animatedPlot, wideChart)}
+              {renderChart(animatedPlot, wideChart && !sizing)}
               {!b.points.length && wideChart && (
                 <Column
                   {...at(w / 2 - 140, plot.h / 2 - 65, 280, 44)}

@@ -204,6 +204,7 @@ test('合集名优先显示，滚轮放大、拖动画布和还原不修改榜�
   ]) {
     const a = node(axis).p
     const g = node(game).p
+    assert.ok(Math.abs(a.left + a.width / 2 - node('chart').p.width / 2) < 1)
     assert.ok(a.left + a.width < g.left || g.left + g.width < a.left)
   }
   assert.ok(flatten(node('point0')).some((n) => n.p?.text === series.name))
@@ -504,6 +505,58 @@ test('快排多选可以跨页拖入、整体调序、批量移出或撤销，�
   globalThis.__lunabox_ui_unmount('overlay')
   assert.deepEqual(errors, [])
 })
+test('智能样式和标题卡片可切换，拖引线旁的合集只改变指定轴，重载后保留选择', async () => {
+  const original = { id: '0', x: 100 / 3, y: 200 / 3, series: { name: '示例合集', ids: ['0', '1'] } }
+  store = {
+    'board.v1': {
+      zx: 50,
+      zy: 50,
+      left: '左',
+      right: '右',
+      top: '上',
+      bottom: '下',
+      points: [original, { id: '2', x: 34, y: 66 }],
+    },
+  }
+  globalThis.__lunabox_ui_mount('overlay', slots['app.decoration'].render, '{}')
+  await mount()
+  await fire('settings')
+  await fire('card-style', 'change', 'smart')
+  assert.equal(node('smart-level').p.value, 'low')
+  await fire('smart-level', 'change', 'medium')
+  assert.ok(node('dot-0'))
+  await fire('title-style', 'change', 'card')
+  assert.equal(node('point0').p.background, 'cardBg')
+  await fire('smart-level', 'change', 'high')
+  assert.ok(flatten(node('point0')).some((n) => n.p?.src))
+  await fire('card-style', 'change', 'title')
+  await fire('title-style', 'change', 'text')
+  assert.equal(node('point0').p.background, undefined)
+  await fire('card-style', 'change', 'smart')
+  await fire('关闭')
+  assert.equal(board(), undefined)
+  for (const mode of ['x', 'y']) {
+    await fire('move-' + mode)
+    await fire('pin0-0', 'pan', { dx: 115, dy: 72 })
+    await sleep(65)
+    await fire('signal-release', 'reachBottom')
+    const edited = board().points.find((p) => p.id === '0')
+    const other = mode === 'x' ? 'y' : 'x'
+    assert.equal(edited[other], original[other])
+    assert.notEqual(edited[mode], original[mode])
+    assert.deepEqual(edited.series, original.series)
+    await fire('undo')
+    assert.deepEqual(board().points[0], original)
+  }
+  globalThis.__lunabox_ui_unmount('chart')
+  await mount()
+  assert.equal(node('move-y').p.variant, 'secondary')
+  assert.ok(node('dot-0'))
+  await fire('move-free')
+  globalThis.__lunabox_ui_unmount('chart')
+  globalThis.__lunabox_ui_unmount('overlay')
+  assert.deepEqual(errors, [])
+})
 test('大榜单与宽屏抽屉同时打开时在宿主的 2000 节点预算内', async () => {
   store = {
     'board.v1': {
@@ -515,6 +568,7 @@ test('大榜单与宽屏抽屉同时打开时在宿主的 2000 节点预算内',
       bottom: '榜尾',
       points: games.slice(0, 180).map((g, i) => ({ id: g.id, x: i % 100, y: Math.floor(i / 4) })),
     },
+    appearance: { style: 'smart', level: 'high', scale: 100, library: 120, titleStyle: 'card' },
   }
   await mount()
   await fire('quick')
