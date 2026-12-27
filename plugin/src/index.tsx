@@ -31,7 +31,7 @@ import {
   type LibraryGame,
   type Point,
 } from './model'
-import { at, axes, gameCard, markers, type Grab } from './chart'
+import { at, axes, gameCard, ladderGlyph, markers, type Grab } from './chart'
 import { dialog, type Editor } from './edit'
 
 import { useQuick } from './quick'
@@ -51,7 +51,7 @@ export function apply(ctx: Context) {
   ctx.ui.slot('sidebar.page', {
     id: 'chart',
     group: 'main',
-    icon: 'trophy-outline',
+    icon: ladderGlyph,
     title: t('title'),
     render: (props: { safeTop?: number }) => page(ctx, preview, Number(props?.safeTop) || 0),
   })

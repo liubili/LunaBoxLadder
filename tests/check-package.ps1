@@ -4,7 +4,7 @@ $root = Split-Path -Parent $PSScriptRoot
 $expected = @(
   'LICENSE'
   'NOTICE'
-  'assets/icon.svg'
+  'assets/ladder.svg'
   'locales/en-US.json'
   'locales/zh-CN.json'
   'main.js'

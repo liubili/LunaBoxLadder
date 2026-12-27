@@ -12,7 +12,7 @@ import {
   type LibraryGame,
   type Palette,
 } from './model'
-import { cover, background, colors } from './chart'
+import { cover, background, colors, ladderGlyph } from './chart'
 
 type ColorKey = Exclude<keyof Palette, 'strength'>
 export type Panel =
@@ -100,7 +100,7 @@ export function panel(
               onPress={() => commit({ ...book, active: s.id })}
             >
               <Icon
-                name={s.id === book.active ? 'check-circle' : 'chart-line'}
+                name={s.id === book.active ? 'check-circle' : ladderGlyph}
                 size={17}
                 tone={s.id === book.active ? 'accent' : 'muted'}
               />

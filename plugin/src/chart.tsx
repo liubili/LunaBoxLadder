@@ -11,6 +11,9 @@ import {
   type Point,
 } from './model'
 
+// LunaBox 2.2 的侧栏和按钮只能选择内置单色图标。三条横线由长到短，和插件图标对应。
+export const ladderGlyph = 'filter-variant'
+
 export const at = (x: number, y: number, width: number, height: number) => ({
   position: 'absolute' as const,
   left: Math.round(x),

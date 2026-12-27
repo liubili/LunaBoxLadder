@@ -14,7 +14,7 @@ import {
   useRef,
 } from 'lunabox'
 import type { Context, Category } from 'lunabox'
-import { at, type Grab } from './chart'
+import { at, ladderGlyph, type Grab } from './chart'
 import {
   clamp,
   insertMany,
@@ -289,7 +289,7 @@ export function useQuick(
         k="back-chart"
         size="sm"
         variant="ghost"
-        icon="chart-line"
+        icon={ladderGlyph}
         label={t('backChart')}
         onPress={toggle}
       />
