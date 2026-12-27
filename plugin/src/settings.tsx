@@ -13,6 +13,7 @@ export function readAppearance(ctx: Context): Appearance {
           : 'small',
     ...(old?.level === 'medium' || old?.level === 'high' ? { level: old.level } : {}),
     ...(old?.titleStyle === 'card' ? { titleStyle: old.titleStyle } : {}),
+    ...(old?.leadStyle === 'square' ? { leadStyle: old.leadStyle } : {}),
     scale: clamp(Number(old?.scale) || normal.scale, 60, 160),
     library: clamp(Number(old?.library) || normal.library, 80, 170),
   }
@@ -86,6 +87,18 @@ export function appearanceForm(ctx: Context, state: ReturnType<typeof useAppeara
           </Box>
         </Row>
       )}
+      <Row align="center" gap={10}>
+        <Text text={t('leadLook')} weight="medium" />
+        <Spacer />
+        <Box width={222}>
+          <Tabs
+            k="lead-style"
+            value={look.leadStyle ?? 'diagonal'}
+            items={['diagonal', 'square'].map((key) => ({ key, label: t('lead.' + key) }))}
+            onChange={(leadStyle) => set({ ...look, leadStyle: leadStyle as Appearance['leadStyle'] })}
+          />
+        </Box>
+      </Row>
       {adjust('scale', t('chartSize'), 60, 160, '%')}
       {adjust('library', t('libSize'), 80, 170, ' px')}
       <Row align="center">

@@ -282,6 +282,7 @@ export type Appearance = {
   style: 'small' | 'full' | 'title' | 'smart'
   level?: 'low' | 'medium' | 'high'
   titleStyle?: 'text' | 'card'
+  leadStyle?: 'diagonal' | 'square'
   scale: number
   library: number
 }

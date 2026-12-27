@@ -1,7 +1,15 @@
 import { Box, Row, Column, Icon, Image, Text, Tooltip } from 'lunabox'
 import type { VNode } from 'lunabox'
-import { axisLayout, type Marker } from './layout'
-import { value, type Palette, type Board, type Geometry, type LibraryGame, type Point } from './model'
+import { axisLayout, leadPath, type Marker } from './layout'
+import {
+  value,
+  type Appearance,
+  type Palette,
+  type Board,
+  type Geometry,
+  type LibraryGame,
+  type Point,
+} from './model'
 
 // LunaBox 2.2 的侧栏和按钮只能选择内置单色图标。三条横线由长到短，和插件图标对应。
 export const ladderGlyph = 'filter-variant'
@@ -223,7 +231,7 @@ export function gameCard(
 }
 
 // 先画所有引线再画标题，避免折线压在文字上。坐标圆点始终留在原处。
-function lead(m: Marker, geo: Geometry, dense: boolean) {
+function lead(m: Marker, geo: Geometry, dense: boolean, style: Appearance['leadStyle']) {
   const x = Math.round(m.anchor.x + geo.canvas.left),
     y = Math.round(m.anchor.y + geo.canvas.top)
   const toRight = m.x + m.w / 2 > m.anchor.x
@@ -232,21 +240,38 @@ function lead(m: Marker, geo: Geometry, dense: boolean) {
   if (Math.max(x, end) < 0 || Math.min(x, end) > geo.w || Math.max(y, row) < 0 || Math.min(y, row) > geo.h)
     return null
   const color = toRight ? colors.right : colors.left
-  const bend = dense ? end : x + Math.round((end - x) * 0.42)
-  const turn = Math.abs(row - y) > 1
-  const segment = (a: number, b: number, c: number, d: number) => (
-    <Box
-      {...at(Math.min(a, c), Math.min(b, d), Math.abs(c - a) + 1, Math.abs(d - b) + 1)}
-      background={color}
-      opacity={0.66}
-      pointerEvents="none"
-    />
-  )
+  const path = leadPath({ x, y }, { x: end, y: row }, style, dense)
   return (
     <>
-      {segment(x, y, turn ? bend : end, y)}
-      {turn && segment(bend, y, bend, row)}
-      {turn && bend !== end && segment(bend, row, end, row)}
+      {path.slice(1).map((p, i) => {
+        const a = path[i]
+        const dx = p.x - a.x,
+          dy = p.y - a.y
+        const w = Math.abs(dx) + 1,
+          h = Math.abs(dy) + 1
+        // 宿主没有旋转组件，用一个方块的渐变画出细斜线，避免逐像素堆节点。
+        const clear = { color, alpha: 0 }
+        const gradient =
+          dx && dy
+            ? {
+                angle: dx * dy > 0 ? 45 : 135,
+                stops: [
+                  { color: clear, at: 0.5 - 0.75 / w },
+                  { color, at: 0.5 },
+                  { color: clear, at: 0.5 + 0.75 / w },
+                ],
+              }
+            : undefined
+        return (
+          <Box
+            {...at(Math.min(a.x, p.x), Math.min(a.y, p.y), w, h)}
+            background={gradient ? undefined : color}
+            gradient={gradient}
+            opacity={0.66}
+            pointerEvents="none"
+          />
+        )
+      })}
       <Box
         k={'dot-' + m.entry.id}
         {...at(x - 4, y - 4, 9, 9)}
@@ -267,6 +292,7 @@ export function markers(
   layout: Marker[],
   grab: Grab | undefined,
   t: (key: string, params?: Record<string, number>) => string,
+  leadStyle: Appearance['leadStyle'],
 ) {
   const dense = layout.length > 110
   const nodes = layout.map((m) => {
@@ -345,7 +371,7 @@ export function markers(
   })
   return (
     <>
-      {layout.map((m) => m.link && lead(m, geo, dense))}
+      {layout.map((m) => m.link && lead(m, geo, dense, leadStyle))}
       {nodes}
     </>
   )

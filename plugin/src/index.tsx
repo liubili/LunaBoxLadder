@@ -542,7 +542,7 @@ function page(ctx: Context, preview: Preview, safeTop: number) {
             interactive && view.zoom > 1 ? pan : undefined,
           )}
         </Box>
-        {markers(b, frame, games, layout, interactive ? grab : undefined, t)}
+        {markers(b, frame, games, layout, interactive ? grab : undefined, t, display.leadStyle)}
       </>
     )
   }

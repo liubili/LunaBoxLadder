@@ -2,6 +2,34 @@ import type { Appearance, Board, Entry, Geometry, LibraryGame, Point } from './m
 
 export type Bounds = Point & { w: number; h: number }
 type Canvas = Geometry['canvas']
+
+// 点和卡片之间最多三段。大榜单省掉一段平直线，给卡片留出渲染节点。
+export function leadPath(from: Point, to: Point, style: Appearance['leadStyle'], dense: boolean) {
+  const dx = to.x - from.x,
+    dy = to.y - from.y
+  const points = [from]
+  function add(x: number, y: number) {
+    const last = points[points.length - 1]
+    if (x !== last.x || y !== last.y) points.push({ x, y })
+  }
+  if (dx && dy) {
+    if (style === 'square') {
+      const bend = dense ? to.x : from.x + Math.round(dx * 0.42)
+      add(bend, from.y)
+      add(bend, to.y)
+    } else {
+      // 斜段的水平和竖直距离相等，余量留给直线段。
+      const run = Math.min(Math.abs(dx), Math.abs(dy))
+      const start = dense ? 0 : Math.round((Math.abs(dx) - run) * 0.42)
+      const x = from.x + Math.sign(dx) * start
+      add(x, to.y - Math.sign(dy) * run)
+      add(x + Math.sign(dx) * run, to.y)
+    }
+  }
+  add(to.x, to.y)
+  return points
+}
+
 const limit = (n: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, n))
 const overlap = (a: Bounds, b: Bounds, gap = 0) =>
   a.x < b.x + b.w + gap && a.x + a.w + gap > b.x && a.y < b.y + b.h + gap && a.y + a.h + gap > b.y

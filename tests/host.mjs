@@ -505,6 +505,48 @@ test('快排多选可以跨页拖入、整体调序、批量移出或撤销，�
   globalThis.__lunabox_ui_unmount('overlay')
   assert.deepEqual(errors, [])
 })
+test('切换引线只改变走线，重载后保留直角，恢复默认后使用斜角', async () => {
+  store = {
+    'board.v1': {
+      zx: 50,
+      zy: 50,
+      left: '左',
+      right: '右',
+      top: '上',
+      bottom: '下',
+      points: games.slice(0, 6).map((g) => ({ id: g.id, x: 50, y: 50 })),
+    },
+    appearance: { style: 'smart', level: 'medium', scale: 100, library: 120 },
+  }
+  const traces = () => tree.filter((n) => [45, 135].includes(n.p?.gradient?.angle))
+  const positions = () => tree.filter((n) => /^(point|dot-)\d+$/.test(n.k)).map((n) => [n.k, n.p.left, n.p.top])
+  await mount()
+  await fire('settings')
+  assert.equal(node('lead-style').p.value, 'diagonal')
+  const before = positions()
+  assert.equal(before.length, 12)
+  assert.ok(traces().length > 0)
+  for (const { p } of traces()) {
+    assert.equal(p.width, p.height)
+    assert.equal(p.pointerEvents, 'none')
+  }
+  await fire('lead-style', 'change', 'square')
+  assert.deepEqual(positions(), before)
+  assert.equal(traces().length, 0)
+  globalThis.__lunabox_ui_unmount('chart')
+  await mount()
+  await fire('settings')
+  assert.equal(node('lead-style').p.value, 'square')
+  await fire('lead-style', 'change', 'diagonal')
+  assert.ok(traces().length > 0)
+  assert.deepEqual(positions(), before)
+  await fire('lead-style', 'change', 'square')
+  await fire('restore-look')
+  assert.equal(node('lead-style').p.value, 'diagonal')
+  assert.equal(board(), undefined)
+  globalThis.__lunabox_ui_unmount('chart')
+  assert.deepEqual(errors, [])
+})
 test('智能样式和标题卡片可切换，拖引线旁的合集只改变指定轴，重载后保留选择', async () => {
   const original = { id: '0', x: 100 / 3, y: 200 / 3, series: { name: '示例合集', ids: ['0', '1'] } }
   store = {
