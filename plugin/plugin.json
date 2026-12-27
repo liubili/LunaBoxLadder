@@ -5,8 +5,8 @@
     "en-US": "Game Ladder"
   },
   "description": {
-    "zh-CN": "把单作或系列拖进天梯图，也能按 X 轴或 Y 轴快速排序。每张榜单可自定义坐标轴、零点和配色。",
-    "en-US": "Rank games or series on a chart or sort by one axis. Customize axes, origins and colors for each chart."
+    "zh-CN": "把游戏库里的单作或系列拖进天梯图，按喜好和风格排行。可多选快排、均分位置，或只沿 X 轴或 Y 轴微调。支持滚轮缩放、智能分栏和引线避让，每张榜单都能单独设置坐标轴、零点和配色。",
+    "en-US": "Drag games or series onto a chart and rank them by two criteria. Reorder groups, space entries evenly or move along one axis. Zoom in, arrange cards in columns and use leader lines to separate labels. Each chart has its own axes, origin and colors."
   },
   "version": "1.4.1",
   "icon": "assets/ladder.svg",
@@ -15,5 +15,9 @@
     "lunabox": ">=2.2.0 <3"
   },
   "author": "liubiliGrass",
+  "homepage": "https://github.com/liubili/LunaBoxLadder#readme",
+  "repository": "https://github.com/liubili/LunaBoxLadder",
+  "license": "AGPL-3.0-only",
+  "keywords": ["天梯图", "排行榜", "快速排序", "系列合集", "游戏库", "ranking"],
   "main": "main.js"
 }
