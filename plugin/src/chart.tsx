@@ -60,10 +60,35 @@ export function background(p: Palette = {}) {
     stops: p.start || p.end || p.strength ? [left, right] : [left, { color: 'appBg@0.01' }, right],
   }
 }
+type Bounds = Point & { w: number; h: number }
+
+// 轴名沿图边缘就近避开卡片，游戏本身仍在原来的坐标上。
+function labelPosition(label: Bounds, vertical: boolean, limit: number, occupied: Bounds[]) {
+  const start = vertical ? label.x : label.y
+  const length = vertical ? label.w : label.h
+  const obstacles = occupied
+    .filter((r) =>
+      vertical
+        ? r.y < label.y + label.h && r.y + r.h > label.y
+        : r.x < label.x + label.w && r.x + r.w > label.x,
+    )
+    .map((r) => (vertical ? [r.x, r.x + r.w] : [r.y, r.y + r.h]))
+  const free = (at: number) =>
+    at >= 6 && at + length <= limit - 6 && obstacles.every(([a, b]) => at + length + 6 <= a || at >= b + 6)
+  if (free(start)) return label
+  const at = obstacles
+    .flatMap(([a, b]) => [a - length - 6, b + 6])
+    .sort((a, b) => Math.abs(a - start) - Math.abs(b - start))
+    .find(free)
+  if (at === undefined) return label
+  return vertical ? { ...label, x: at } : { ...label, y: at }
+}
+
 export function axes(
   b: Board,
   geo: Geometry,
-  edit: () => void,
+  bounds: Bounds[],
+  edit: (() => void) | undefined,
   t: (key: string) => string,
   zoom?: (anchor: Point) => (e: { dy: number; precise?: boolean; scale?: number }) => void,
   pan?: (delta: { dx: number; dy: number }) => void,
@@ -84,6 +109,7 @@ export function axes(
   const corner = midY ? 0 : (b.zy === 0 ? bottom : top) + 8
   const leftSpace = l + 6 + (b.zx === 0 ? corner : 0)
   const rightSpace = r + 6 + (b.zx === 100 ? corner : 0)
+  const occupied = bounds.slice()
   const title = (dir: keyof typeof colors, n: number) => {
     const vertical = dir === 'top' || dir === 'bottom'
     const size = width(dir)
@@ -93,16 +119,23 @@ export function axes(
         ? px + leftSpace - size - 3
         : w - px - rightSpace + 3
     const center = dir === 'top' ? py + 24 : dir === 'bottom' ? h - py - 24 : clamp(y, py + 24, h - py - 24)
+    const label = labelPosition(
+      { x: left, y: center - 22, w: size, h: 44 },
+      vertical,
+      vertical ? w : h,
+      occupied,
+    )
+    occupied.push(label)
     const bottom = dir === 'bottom'
     const num = <Text text={String(n)} size="xs" tone="muted" color={b.palette?.axis} maxLines={1} />
     return (
       <Box
         k={'axis-' + dir}
-        {...at(left, center - 22, size, 44)}
+        {...at(label.x, label.y, size, 44)}
         align="center"
         justify="center"
         onPress={edit}
-        onWheel={zoom?.({ x: geo.canvas.left + left + size / 2, y: offsetY + center })}
+        onWheel={zoom?.({ x: geo.canvas.left + label.x + size / 2, y: offsetY + label.y + 22 })}
         label={b[dir] + ' · ' + t('axes')}
         hoverBackground="accentSoft"
         radius={6}
@@ -213,38 +246,37 @@ export function gameCard(
 ) {
   const { card: w, cw, ch, origin } = geo,
     pos = origin(i)
-  return (
-    <Tooltip content={g.name + (g.company ? ' · ' + g.company : '')}>
-      <Box k={'lib' + g.id} {...at(pos.x + offset, 0, w, ch)} radius={10} background="cardBg">
-        {collection?.length ? combinedCover(collection, w, cw) : cover(g, w, cw)}
-        <Column paddingX={7} paddingTop={2} gap={0}>
-          <Text text={g.name} weight="semibold" tone="strong" maxLines={1} size="sm" />
-          <Text text={groupName ? '↳ ' + groupName : g.company || '—'} tone="muted" size="xs" maxLines={1} />
-        </Column>
-        {g.status === 'completed' && (
-          <Box
-            position="absolute"
-            right={6}
-            top={6}
-            width={22}
-            height={22}
-            radius="full"
-            background="#eab308"
-            align="center"
-            justify="center"
-          >
-            <Icon name="trophy" size={14} color="white" />
-          </Box>
-        )}
-        {placed && (
-          <Box {...at(6, 6, 22, 22)} radius="full" background="primary" align="center" justify="center">
-            <Icon name="check" size={14} color="white" />
-          </Box>
-        )}
-        {grab?.(g.id, 'lib', pos, w, ch, true)}
-      </Box>
-    </Tooltip>
+  const card = (
+    <Box k={'lib' + g.id} {...at(pos.x + offset, 0, w, ch)} radius={10} background="cardBg">
+      {collection?.length ? combinedCover(collection, w, cw) : cover(g, w, cw)}
+      <Column paddingX={7} paddingTop={2} gap={0}>
+        <Text text={g.name} weight="semibold" tone="strong" maxLines={1} size="sm" />
+        <Text text={groupName ? '↳ ' + groupName : g.company || '—'} tone="muted" size="xs" maxLines={1} />
+      </Column>
+      {g.status === 'completed' && (
+        <Box
+          position="absolute"
+          right={6}
+          top={6}
+          width={22}
+          height={22}
+          radius="full"
+          background="#eab308"
+          align="center"
+          justify="center"
+        >
+          <Icon name="trophy" size={14} color="white" />
+        </Box>
+      )}
+      {placed && (
+        <Box {...at(6, 6, 22, 22)} radius="full" background="primary" align="center" justify="center">
+          <Icon name="check" size={14} color="white" />
+        </Box>
+      )}
+      {grab?.(g.id, 'lib', pos, w, ch, true)}
+    </Box>
   )
+  return grab ? <Tooltip content={g.name + (g.company ? ' · ' + g.company : '')}>{card}</Tooltip> : card
 }
 
 export function markers(
@@ -252,7 +284,7 @@ export function markers(
   geo: Geometry,
   games: Map<string, LibraryGame>,
   look: Appearance,
-  grab: Grab,
+  grab: Grab | undefined,
   t: (key: string, params?: Record<string, number>) => string,
 ) {
   const scale = look.scale / 100
@@ -264,7 +296,8 @@ export function markers(
   const base = Math.round((full ? 100 : 112) * scale)
   const ch = full ? Math.min(Math.round(base * 1.2), geo.h - 54) : side
   const { left, top, w: worldWidth, h: worldHeight } = geo.canvas
-  return b.points.map((p) => {
+  const bounds: Bounds[] = []
+  const nodes = b.points.map((p) => {
     const series = p.series
     const titleWidth = series ? (Array.from(series.name).length + 1) * font : 0
     const w = series && !full ? clamp(titleWidth, base, Math.round(220 * scale)) : base
@@ -275,10 +308,17 @@ export function markers(
       x: Math.round(clamp(c.x - w / 2, left + 6, left + worldWidth - w - 6)),
       y: Math.round(clamp(c.y - h / 2, top + 6, top + worldHeight - h - 6)),
     }
+    bounds.push({ x: pos.x - left, y: pos.y - top, w, h })
     if (pos.x + w <= 0 || pos.x >= geo.w || pos.y + h <= 0 || pos.y >= geo.h) return null
     const batch = series?.ids.map((id) => games.get(id)).filter((g): g is LibraryGame => !!g)
     const g = batch?.[0] ?? games.get(p.id)
     const name = series?.name || g?.name || t('missing')
+    if (!grab && text)
+      return (
+        <Box {...at(pos.x, pos.y, w, h)} align="center" justify="center">
+          <Text text={name} size={font} weight="semibold" tone="strong" wrap={lines > 1} maxLines={lines} />
+        </Box>
+      )
     const hint =
       name +
       (series ? '\n' + t('collectionCount', { n: series.ids.length }) : '') +
@@ -323,9 +363,10 @@ export function markers(
           ) : (
             <Text text={name} size={font} weight="semibold" tone="strong" wrap={lines > 1} maxLines={lines} />
           )}
-          {grab(p.id, 'pin', pos, w, h, false)}
+          {grab?.(p.id, 'pin', pos, w, h, false)}
         </Box>
       </Tooltip>
     )
   })
+  return { nodes, bounds }
 }

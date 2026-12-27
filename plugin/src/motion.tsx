@@ -1,6 +1,6 @@
 import { Box, Column, ScrollArea, Text, useRef, useState, useEffect } from 'lunabox'
-import type { Context } from 'lunabox'
-import type { Appearance, LibraryGame, Point } from './model'
+import type { Context, VNode } from 'lunabox'
+import type { Appearance, Geometry, LibraryGame, Point, View } from './model'
 import { combinedCover } from './chart'
 
 // 2.2.0 只有 showOnHover / hideOnHover，没有指针进出回调。
@@ -38,7 +38,9 @@ type Ghost = {
   row?: boolean
 }
 export function createPreview(ctx: Context) {
-  let draw: ((g: Ghost | undefined) => void) | undefined
+  type Frame = Ghost | { layer: VNode }
+  let draw: ((g: Frame | undefined) => void) | undefined
+  let position: number | undefined
   let frame: ReturnType<typeof setTimeout> | undefined
   let pending: Ghost | undefined
   let last = 0
@@ -51,6 +53,7 @@ export function createPreview(ctx: Context) {
     if (frame) clearTimeout(frame)
     frame = undefined
     pending = undefined
+    position = undefined
     last = 0
     draw?.(undefined)
   }
@@ -63,7 +66,7 @@ export function createPreview(ctx: Context) {
     pointerEvents: 'none',
     size: { width: 1, height: 1 },
     render: () => {
-      const [ghost, paint] = useState<Ghost | undefined>(undefined)
+      const [ghost, paint] = useState<Frame | undefined>(undefined)
       useEffect(() => {
         draw = paint
         return () => {
@@ -72,6 +75,12 @@ export function createPreview(ctx: Context) {
         }
       }, [])
       if (!ghost) return <Box width={1} height={1} />
+      if ('layer' in ghost)
+        return (
+          <Box width={1} height={1} pointerEvents="none">
+            {ghost.layer}
+          </Box>
+        )
       if (ghost.row) {
         return (
           <Box width={1} height={1} pointerEvents="none">
@@ -161,7 +170,28 @@ export function createPreview(ctx: Context) {
   })
   return {
     clear,
+    get position() {
+      return position
+    },
+    show: (layer: VNode) => {
+      if (position !== undefined) clear()
+      draw?.({ layer })
+    },
+    // 主页面直接切到目标页，前景只移动可见的那一排封面。
+    slide: (from: number, to: number, render: (page: number) => VNode) => {
+      if (!draw || from === to) return
+      const start = Date.now()
+      const tick = () => {
+        const s = Math.min(1, (Date.now() - start) / 210)
+        if (s === 1) return clear()
+        position = from + (to - from) * s * s * (3 - 2 * s)
+        draw?.({ layer: render(position) })
+        frame = setTimeout(tick, 12)
+      }
+      tick()
+    },
     move: (g: Ghost) => {
+      if (position !== undefined) clear()
       pending = g
       if (frame) return
       const wait = 12 - (Date.now() - last)
@@ -182,28 +212,47 @@ export type Motion = {
   timer?: ReturnType<typeof setTimeout>
 }
 
-// 翻页时只画相邻的两页。快速反向滚动时，从当前画面接着滑。
-export function usePageSlide(index: number, list: LibraryGame[], count: number, open: boolean) {
-  const current = useRef(index)
-  const previous = useRef({ list, count, open })
-  const [position, paint] = useState(index)
-  const same =
-    previous.current.list === list && previous.current.count === count && previous.current.open === open
-  useEffect(() => {
-    previous.current = { list, count, open }
-    const from = same && open ? current.current : index
-    const start = Date.now()
-    let frame: ReturnType<typeof setTimeout>
-    const tick = () => {
-      const s = from === index ? 1 : Math.min(1, (Date.now() - start) / 210)
-      current.current = s === 1 ? index : from + (index - from) * s * s * (3 - 2 * s)
-      paint(current.current)
-      if (s < 1) frame = setTimeout(tick, 16)
+// 拖动期间保持接收事件的页面版本不变。每次累加位移，按帧绘制，停下后再更新交互区域。
+export function usePan(preview: Preview, setView: (v: View) => void) {
+  const current = useRef<View | undefined>(undefined)
+  const frame = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const idle = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const cancel = () => {
+    if (frame.current) clearTimeout(frame.current)
+    if (idle.current) clearTimeout(idle.current)
+    frame.current = idle.current = undefined
+    current.current = undefined
+  }
+  useEffect(() => cancel, [])
+  const finish = () => {
+    const end = current.current
+    if (end) {
+      cancel()
+      setView(end)
+      preview.clear()
     }
-    tick()
-    return () => clearTimeout(frame)
-  }, [index, list, count, open])
-  return same && open ? position : index
+    return end
+  }
+  const move = (plot: Geometry, delta: { dx: number; dy: number }, render: (view: View) => VNode) => {
+    const next = plot.pan(delta, current.current)
+    if (next === (current.current ?? plot.view)) return
+    current.current = next
+    if (!frame.current) {
+      frame.current = setTimeout(() => {
+        frame.current = undefined
+        if (current.current) preview.show(render(current.current))
+      }, 10)
+    }
+    if (idle.current) clearTimeout(idle.current)
+    idle.current = setTimeout(finish, 70)
+  }
+  return {
+    get active() {
+      return !!current.current
+    },
+    move,
+    finish,
+  }
 }
 
 export function useSlide(open: boolean) {

@@ -326,10 +326,10 @@ export function geometry(
       y: clamp(view.y + (view.y + (anchor.y - py) / height) * delta, 0, zoom - 1),
     }
   }
-  const pan = ({ dx, dy }: { dx: number; dy: number }): View => {
-    const x = clamp(view.x - dx / width, 0, view.zoom - 1)
-    const y = clamp(view.y - dy / height, 0, view.zoom - 1)
-    return x === view.x && y === view.y ? view : { x, y, zoom: view.zoom }
+  const pan = ({ dx, dy }: { dx: number; dy: number }, base = view): View => {
+    const x = clamp(base.x - dx / width, 0, base.zoom - 1)
+    const y = clamp(base.y - dy / height, 0, base.zoom - 1)
+    return x === base.x && y === base.y ? base : { x, y, zoom: base.zoom }
   }
   const drop = (p: Point): Point | undefined => {
     if (p.x < 0 || p.x > w || p.y < 0 || p.y > h) return
@@ -340,7 +340,7 @@ export function geometry(
   }
   const origin = (i: number) => ({ x: offset + (card + gap) * i, y: h + 56 })
   const stride = (card + gap) * count
-  return { w, h, pw, ph, card, cw, ch, drawer, count, coord, drop, origin, canvas, zoomAt, pan, stride }
+  return { w, h, pw, ph, card, cw, ch, drawer, count, coord, drop, origin, canvas, zoomAt, pan, stride, view }
 }
 export type Geometry = ReturnType<typeof geometry>
 export type LibraryGame = Pick<Game, 'id' | 'name' | 'cover_url' | 'status' | 'company' | 'aliases' | 'is_nsfw'>

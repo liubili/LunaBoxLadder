@@ -189,12 +189,23 @@ test('合集名优先显示，滚轮放大、拖动画布和还原不修改榜�
       points: [
         { id: '0', x: 50, y: 81, series },
         { id: '2', x: 0, y: 0 },
+        { id: '3', x: 50, y: 100 },
+        { id: '4', x: 50, y: 0 },
       ],
     },
   }
   const original = structuredClone(store)
+  globalThis.__lunabox_ui_mount('overlay', slots['app.decoration'].render, '{}')
   await mount()
   const pin = () => node('point0').p
+  for (const [axis, game] of [
+    ['axis-top', 'point3'],
+    ['axis-bottom', 'point4'],
+  ]) {
+    const a = node(axis).p
+    const g = node(game).p
+    assert.ok(a.left + a.width < g.left || g.left + g.width < a.left)
+  }
   assert.ok(flatten(node('point0')).some((n) => n.p?.text === series.name))
   assert.ok(tree.some((n) => n.p?.content?.startsWith(series.name + '\n合集 · 2 部')))
   const before = pin()
@@ -204,7 +215,15 @@ test('合集名优先显示，滚轮放大、拖动画布和还原不修改榜�
   assert.ok(Math.abs(pin().left + pin().width / 2 - before.left - before.width / 2) < 2)
   assert.ok(!node('point2'))
   const last = pin()
-  await fire('zoom-18', 'pan', { dx: 30, dy: 10 })
+  const panStart = version
+  for (let i = 0; i < 10; i++) await fire('zoom-18', 'pan', { dx: 3, dy: 1 })
+  await sleep(25)
+  assert.equal(version, panStart, '平移时不重建接收鼠标事件的页面')
+  assert.ok(overlay.some((n) => n.k === 'moving-chart'))
+  assert.ok(!overlay.some((n) => n.on?.pan))
+  await sleep(80)
+  assert.equal(version, panStart + 1)
+  assert.ok(!overlay.some((n) => n.k === 'moving-chart'))
   assert.equal(pin().left, last.left + 30)
   assert.equal(pin().top, last.top + 10)
   await fire('zoom-18', 'wheel', { dx: 0, dy: 120 })
@@ -218,10 +237,13 @@ test('合集名优先显示，滚轮放大、拖动画布和还原不修改榜�
   await fire('drawer')
   await sleep(230)
   const slotsX = tree.filter((n) => /^lib\d+$/.test(n.k)).map((n) => n.p.left)
+  const flipStart = version
   await fire('lib0-12', 'wheel', { dx: 0, dy: 120 })
   await sleep(55)
   assert.ok(!node('reset-view'))
-  const sliding = tree.filter((n) => /^lib\d+$/.test(n.k))
+  const sliding = overlay.filter((n) => /^lib\d+$/.test(n.k))
+  assert.ok(overlay.some((n) => n.k === 'moving-library'))
+  assert.ok(!overlay.some((n) => n.k === 'chart' || n.on?.pan))
   assert.ok(
     sliding.some((n) => {
       const id = Number(n.k.slice(3))
@@ -230,6 +252,8 @@ test('合集名优先显示，滚轮放大、拖动画布和还原不修改榜�
     JSON.stringify({ slotsX, moving: sliding.map((n) => [n.k, n.p.left]) }),
   )
   await sleep(215)
+  assert.equal(version, flipStart + 1, '翻页只提交一次主页面')
+  assert.ok(!overlay.some((n) => n.k === 'moving-library'))
   assert.ok(!node('lib0') && node('lib' + slotsX.length + '-12'))
   await fire('prev')
   await sleep(265)
@@ -237,6 +261,7 @@ test('合集名优先显示，滚轮放大、拖动画布和还原不修改榜�
   assert.ok(node('lib0-12'))
   assert.deepEqual(store, original)
   globalThis.__lunabox_ui_unmount('chart')
+  globalThis.__lunabox_ui_unmount('overlay')
   assert.deepEqual(errors, [])
 })
 test('合并系列、配色和多榜单保留原始单作榜，操作能撤销', async () => {
