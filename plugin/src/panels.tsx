@@ -4,6 +4,7 @@ import {
   addSheet,
   removeSheet,
   group,
+  unrank,
   colorPattern,
   members,
   type Board,
@@ -17,7 +18,15 @@ type ColorKey = Exclude<keyof Palette, 'strength'>
 export type Panel =
   | { mode: 'sheets'; page: number }
   | { mode: 'name'; action: 'create' | 'copy' | 'rename' | 'delete'; id: string }
-  | { mode: 'series'; ids: string[]; query: string; page: number; selected: boolean }
+  | {
+      mode: 'series'
+      ids: string[]
+      query: string
+      page: number
+      selected: boolean
+      pool?: boolean
+      initialName?: string
+    }
   | { mode: 'palette'; palette: Palette; target: ColorKey; revision: number }
 
 const swatches = [
@@ -317,7 +326,7 @@ export function panel(
   }
   const id = e.ids[0]
   const current = b.points.find((p) => p.id === id)
-  const taken = new Set(b.points.filter((p) => p.series && p.id !== id).flatMap(members))
+  const taken = new Set(b.points.filter((p) => e.pool || (p.series && p.id !== id)).flatMap(members))
   const q = e.query.trim().toLowerCase()
   const options = e.selected
     ? e.ids
@@ -330,8 +339,9 @@ export function panel(
         .map((g) => g.id)
   const total = Math.max(1, Math.ceil(options.length / 5)),
     page = Math.min(total - 1, e.page)
-  const title = t(current?.series ? 'editSeries' : 'series')
+  const title = t(e.pool ? 'poolGroup' : current?.series ? 'editSeries' : 'series')
   const initial =
+    e.initialName ??
     current?.series?.name ??
     Array.from(games.get(id)?.name ?? '')
       .slice(0, 64)
@@ -362,7 +372,7 @@ export function panel(
           onPress={() => set({ ...e, selected: !e.selected, page: 0 })}
         />
       </Row>
-      <Text text={t('seriesHint')} size="xs" tone="muted" wrap />
+      <Text text={t(e.pool ? 'poolGroupHint' : 'seriesHint')} size="xs" tone="muted" wrap />
       {options.slice(page * 5, page * 5 + 5).map((gid) => {
         const g = games.get(gid),
           checked = e.ids.includes(gid)
@@ -411,7 +421,12 @@ export function panel(
           onPress={(values) => {
             const name = (values?.[key + 'series'] ?? initial).trim()
             if (!name || Array.from(name).length > 64) return fail('seriesError')
-            save(group(b, name, e.ids))
+            const source =
+              e.pool && e.initialName && b.unranked
+                ? { ...b, unranked: b.unranked.filter((s) => s.ids[0] !== id) }
+                : b
+            const next = group(source, name, e.ids)
+            save(e.pool ? unrank(next, new Set([id])) : next)
           }}
         />
       </Row>

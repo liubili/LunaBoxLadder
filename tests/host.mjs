@@ -43,6 +43,10 @@ const ctx = {
   games: {
     list: async ({ offset, limit }) => ({ games: games.slice(offset, offset + limit), total: games.length }),
   },
+  categories: {
+    list: async () => [{ id: 'abc', name: '收藏夹' }],
+    games: async () => [games[0], games[4], games[5]],
+  },
   ui: {
     slot: (name, def) => {
       slots[name] = def
@@ -295,6 +299,94 @@ test('快速排序支持拖入、预览、换轴、把手重排、撤销和搜�
   globalThis.__lunabox_ui_unmount('chart')
   assert.deepEqual(errors, [])
 })
+test('快排多选可以跨页拖入、整体调序、批量移出或撤销，合集移出和重载后仍可搜索', async () => {
+  store = {
+    'board.v1': {
+      zx: 50,
+      zy: 50,
+      left: '左',
+      right: '右',
+      top: '上',
+      bottom: '下',
+      points: [
+        { id: '0', x: 10, y: 90 },
+        { id: '1', x: 30, y: 10 },
+        { id: '2', x: 40, y: 40, series: { name: '星空', ids: ['2', '3'] } },
+      ],
+    },
+  }
+  globalThis.__lunabox_ui_mount('overlay', slots['app.decoration'].render, '{}')
+  await mount()
+  await fire('quick')
+  await sleep(255)
+  await fire('remove-row-2')
+  assert.ok(node('pool-row-2') && !node('pool-row-3'))
+  await fire('pool-search', 'change', 'alias3')
+  assert.ok(node('pool-row-2') && !node('pool-row-4'))
+  await fire('pool2-13')
+  await fire('pool-search', 'change', '')
+  await fire('pool-next')
+  await fire('pool24-13')
+  await fire('pool24-13', 'pan', { dx: -630, dy: 22 })
+  await sleep(70)
+  assert.ok(overlay.find((n) => n.k === 'insertion'))
+  await fire('signal-release', 'reachBottom')
+  const ids = () =>
+    board()
+      .points.slice()
+      .sort((a, b) => b.y - a.y)
+      .map((p) => p.id)
+  assert.deepEqual(ids(), ['0', '2', '24', '1'])
+  assert.deepEqual(board().points.find((p) => p.id === '2').series.ids, ['2', '3'])
+  await fire('check-1')
+  await fire('check-2')
+  await fire('order2-1', 'pan', { dx: 40, dy: -66 })
+  await sleep(70)
+  await fire('signal-release', 'reachBottom')
+  assert.deepEqual(ids(), ['2', '1', '0', '24'])
+  await fire('undo')
+  assert.deepEqual(ids(), ['0', '2', '24', '1'])
+  await fire('check-2')
+  await fire('check-24')
+  await fire('remove-picked')
+  assert.deepEqual(ids(), ['0', '1'])
+  globalThis.__lunabox_ui_unmount('chart')
+  await mount()
+  await fire('quick')
+  await sleep(260)
+  await fire('pool-search', 'change', '星空')
+  assert.ok(node('pool-row-2') && !node('pool-row-3'))
+  await fire('collections', 'select', 'folder-abc')
+  assert.ok(node('pool-row-4') && !node('pool-row-5') && !node('pool-row-0'))
+  await fire('collections', 'select', 'singles')
+  assert.ok(node('pool-row-4') && node('pool-row-5'))
+  await fire('select-pool')
+  await fire('merge-picked')
+  await fire('save-series', 'press', { edit1series: '星河' })
+  assert.deepEqual(ids(), ['0', '1'])
+  assert.ok(node('pool-row-4') && !node('pool-row-5'))
+  await fire('pool4-13')
+  await fire('target-0')
+  assert.deepEqual(ids(), ['4', '0', '1'])
+  assert.deepEqual(board().points.find((p) => p.id === '4').series, { name: '星河', ids: ['4', '5'] })
+  await fire('undo')
+  assert.ok(node('pool-row-4') && !node('pool-row-5'))
+  await fire('back-chart')
+  await sleep(200)
+  await fire('drawer')
+  await sleep(230)
+  await fire('filter', 'select', 'new')
+  await fire('search', 'change', 'alias5')
+  assert.ok(node('lib4') && !node('lib5'))
+  await fire('lib4-12', 'pan', { dx: 80, dy: -260 })
+  await sleep(70)
+  await fire('signal-release', 'reachBottom')
+  assert.deepEqual(board().points.find((p) => p.id === '4').series, { name: '星河', ids: ['4', '5'] })
+  assert.ok(!node('lib4') && !node('lib5'))
+  globalThis.__lunabox_ui_unmount('chart')
+  globalThis.__lunabox_ui_unmount('overlay')
+  assert.deepEqual(errors, [])
+})
 test('大榜单与宽屏抽屉同时打开时在宿主的 2000 节点预算内', async () => {
   store = {
     'board.v1': {
@@ -310,6 +402,11 @@ test('大榜单与宽屏抽屉同时打开时在宿主的 2000 节点预算内',
   await mount()
   await fire('quick')
   await sleep(260)
+  await fire('select-pool')
+  await fire('insert-end')
+  assert.equal(board(), undefined)
+  assert.deepEqual(errors.splice(0), [locale.full])
+  await fire('clear-picked')
   await fire('ranking')
   await fire('viewport', 'reachBottom')
   await sleep(110)

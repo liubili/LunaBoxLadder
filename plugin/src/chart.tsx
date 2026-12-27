@@ -171,13 +171,14 @@ export function gameCard(
   placed: boolean,
   grab: Grab,
   groupName?: string,
+  collection?: LibraryGame[],
 ) {
   const { card: w, cw, ch, origin } = geo,
     pos = origin(i)
   return (
     <Tooltip content={g.name + (g.company ? ' · ' + g.company : '')}>
       <Box k={'lib' + g.id} {...at(pos.x, pos.y - geo.h, w, ch)} radius={10} background="cardBg">
-        {cover(g, w, cw)}
+        {collection?.length ? combinedCover(collection, w, cw) : cover(g, w, cw)}
         <Column paddingX={7} paddingTop={2} gap={0}>
           <Text text={g.name} weight="semibold" tone="strong" maxLines={1} size="sm" />
           <Text text={groupName ? '↳ ' + groupName : g.company || '—'} tone="muted" size="xs" maxLines={1} />

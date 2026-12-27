@@ -9,6 +9,7 @@ import {
   type Board,
   type Labels,
   type LibraryGame,
+  type Series,
   type Zero,
   place,
   value,
@@ -20,7 +21,7 @@ export type Editor =
   | Panel
   | { mode: 'settings' }
   | { mode: 'axes'; zx: Zero; zy: Zero }
-  | { mode: 'game'; id: string }
+  | { mode: 'game'; id: string; collection?: Series }
   | { mode: 'ranking'; page: number }
 
 export function dialog(
@@ -166,15 +167,16 @@ export function dialog(
   }
   const pos = b.points.find((p) => members(p).includes(e.id))
   const id = pos?.id ?? e.id
+  const series = pos?.series ?? e.collection
   const range = (z: Zero) => value(0, z) + t('to') + value(100, z)
   const x = String(value(pos?.x ?? 50, b.zx)),
     y = String(value(pos?.y ?? 50, b.zy))
   return (
     <Box k={key} modal maxWidth={454} label={t('position')} onClose={close} gap={16}>
-      {header(pos?.series?.name || games.get(id)?.name || t('missing'))}
-      {pos?.series && (
+      {header(series?.name || games.get(id)?.name || t('missing'))}
+      {series && (
         <Text
-          text={pos.series.ids.map((mid) => games.get(mid)?.name ?? t('missing')).join(' · ')}
+          text={series.ids.map((mid) => games.get(mid)?.name ?? t('missing')).join(' · ')}
           wrap
           maxLines={3}
           tone="muted"
@@ -187,9 +189,17 @@ export function dialog(
           icon="folder-multiple"
           variant="ghost"
           size="sm"
-          label={t(pos?.series ? 'editSeries' : 'series')}
+          label={t(series ? 'editSeries' : 'series')}
           onPress={() =>
-            set({ mode: 'series', ids: pos?.series?.ids ?? [id], page: 0, query: '', selected: !!pos?.series })
+            set({
+              mode: 'series',
+              ids: series?.ids ?? [id],
+              page: 0,
+              query: '',
+              selected: !!series,
+              pool: !!e.collection,
+              initialName: series?.name,
+            })
           }
         />
         {pos?.series && (
@@ -220,7 +230,7 @@ export function dialog(
               c = (v?.[key + 'y'] ?? y).trim()
             const valid = (s: string, z: Zero) => /^-?\d+$/.test(s) && +s >= value(0, z) && +s <= value(100, z)
             if (!valid(a, b.zx) || !valid(c, b.zy)) return fail(t('range'))
-            save(place(b, e.id, { x: percent(+a, b.zx), y: percent(+c, b.zy) }))
+            save(place(b, e.id, { x: percent(+a, b.zx), y: percent(+c, b.zy) }, e.collection))
           }}
         />
       </Row>

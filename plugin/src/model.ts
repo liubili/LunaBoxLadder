@@ -7,11 +7,11 @@ export type Series = { name: string; ids: string[] }
 export type Entry = Point & { id: string; series?: Series }
 export type Labels = { left: string; right: string; top: string; bottom: string }
 export type Palette = Partial<Labels & { start: string; end: string; axis: string }> & { strength?: number }
-export type Board = Labels & { zx: Zero; zy: Zero; points: Entry[]; palette?: Palette }
+export type Board = Labels & { zx: Zero; zy: Zero; points: Entry[]; unranked?: Series[]; palette?: Palette }
 // 排行对象由榜单定义。当前只支持游戏，系列是游戏榜内的组合。
 export type Sheet = { id: string; name: string; kind: 'games'; board: Board }
 export type Book = { active: string; sheets: Sheet[] }
-export const members = (p: Entry) => p.series?.ids ?? [p.id]
+export const members = (p: Pick<Entry, 'id' | 'series'>) => p.series?.ids ?? [p.id]
 // X 从左到右，Y 从上到下，和天梯图的阅读方向一致。
 const distance = (p: Point, axis: Axis) => (axis === 'x' ? p.x : 100 - p.y)
 export function ordered(board: Board, axis: Axis) {
@@ -19,19 +19,30 @@ export function ordered(board: Board, axis: Axis) {
     .slice()
     .sort((a, b) => distance(a, axis) - distance(b, axis) || (axis === 'x' ? b.y - a.y : a.x - b.x))
 }
-export function insertionIndex(slot: number, source: number) {
-  return source >= 0 && source < slot ? slot - 1 : slot
+// slot 是移动前的行间位置，移除上方的选中行后才是实际插入位置。
+export function insertionIndex(rows: Entry[], slot: number, selected: ReadonlySet<string>) {
+  let index = 0
+  for (let i = 0; i < slot; i++) if (!selected.has(rows[i].id)) index++
+  return index
 }
-// slot 是移走原行之前的行间空隙。优先取两邻项的中点，只有间距耗尽时才挪动附近的同分项。
-export function insertAt(board: Board, axis: Axis, id: string, slot: number): Board {
-  const rows = ordered(board, axis)
-  const source = rows.findIndex((p) => members(p).includes(id))
-  const index = insertionIndex(clamp(Math.round(slot), 0, rows.length), source)
-  if (source === index) return board
-  const item = source < 0 ? { id, x: 50, y: 50 } : rows.splice(source, 1)[0]
-  rows.splice(index, 0, item)
+export function insertAt(board: Board, axis: Axis, id: string, slot: number) {
+  const old = board.points.find((p) => members(p).includes(id))
+  return insertMany(board, axis, [old ?? { id, x: 50, y: 50 }], slot)
+}
+// 左边按原名次移动，右边按游戏库的顺序插入。整批只生成一份新榜单。
+export function insertMany(board: Board, axis: Axis, items: Entry[], slot: number): Board {
+  if (!items.length) return board
+  const original = ordered(board, axis)
+  const selected = new Set(items.map((p) => p.id))
+  const existing = new Set(original.map((p) => p.id))
+  const added = items.filter((p) => !existing.has(p.id))
+  const moving = original.filter((p) => selected.has(p.id)).concat(added)
+  const index = insertionIndex(original, clamp(Math.round(slot), 0, original.length), selected)
+  const rows = original.filter((p) => !selected.has(p.id))
+  rows.splice(index, 0, ...moving)
+  if (!added.length && rows.every((p, i) => p === original[i])) return board
   let lo = index,
-    hi = index
+    hi = index + moving.length - 1
   const before = () => (lo === 0 ? 0 : distance(rows[lo - 1], axis))
   const after = () => (hi === rows.length - 1 ? 100 : distance(rows[hi + 1], axis))
   const center = (before() + after()) / 2
@@ -40,18 +51,69 @@ export function insertAt(board: Board, axis: Axis, id: string, slot: number): Bo
     if (hi < rows.length - 1) hi++
     if (lo === 0 && hi === rows.length - 1) break
   }
-  // 榜首或榜尾同分时，只挪出需要的位置，避免把原来贴边的作品推到图中央。
-  const step = Math.min(0.5, (after() - before()) / (hi - lo + 2))
-  const start = clamp(center - step * (index - lo), before() + step, after() - step * (hi - lo + 1))
+  // 正常间隔内等分。两侧同分时只给相邻项让出少量空间。
+  const gap = (after() - before()) / (hi - lo + 2)
+  const step = hi - lo + 1 === moving.length ? gap : Math.min(0.5, gap)
+  const start = clamp(
+    center - step * (index - lo + (moving.length - 1) / 2),
+    before() + step,
+    after() - step * (hi - lo + 1),
+  )
   const updates = new Map<string, Entry>()
   for (let i = lo; i <= hi; i++) {
     const pos = start + step * (i - lo)
     updates.set(rows[i].id, { ...rows[i], [axis]: axis === 'x' ? pos : 100 - pos })
   }
-  // 保留其余卡片的绘制顺序，避免遮挡关系随排序改变。
-  const points = board.points.map((p) => updates.get(p.id) ?? p)
-  if (source < 0) points.push(updates.get(id)!)
-  return { ...board, points }
+  const points = board.points.concat(added).map((p) => updates.get(p.id) ?? p)
+  return { ...consumeGroups(board, added.flatMap(members)), points }
+}
+function consumeGroups(b: Board, ids: string[]) {
+  if (!b.unranked?.length || !ids.length) return b
+  const used = new Set(ids)
+  const unranked = b.unranked.flatMap((s) => {
+    const rest = s.ids.filter((id) => !used.has(id))
+    return rest.length >= 2 ? [{ ...s, ids: rest }] : []
+  })
+  return { ...b, unranked }
+}
+export function unrank(b: Board, selected: ReadonlySet<string>): Board {
+  const points = b.points.filter((p) => !selected.has(p.id))
+  const groups = b.points.flatMap((p) => (selected.has(p.id) && p.series ? [p.series] : []))
+  if (points.length === b.points.length) return b
+  return groups.length ? { ...b, points, unranked: [...(b.unranked ?? []), ...groups] } : { ...b, points }
+}
+// 本榜移出的系列优先。其他榜的系列只有在成员都可用时才复用，不改动来源榜。
+export function poolRows(
+  book: Book,
+  games: Map<string, LibraryGame>,
+  separate: boolean,
+  folder?: Series,
+): Entry[] {
+  const current = book.sheets.find((s) => s.id === book.active)!.board
+  const taken = new Set(current.points.flatMap(members))
+  const allowed = folder ? new Set(folder.ids) : undefined
+  const free = [...games.keys()].filter((id) => !taken.has(id) && (!allowed || allowed.has(id)))
+  const available = new Set(free)
+  const rows: Entry[] = []
+  function add(series: Series, local = false) {
+    if (series.ids.length < 2 || series.ids.some((id) => taken.has(id) || (!local && !available.has(id))))
+      return
+    series.ids.forEach((id) => taken.add(id))
+    rows.push({ id: series.ids[0], series, x: 50, y: 50 })
+  }
+  if (!separate) {
+    if (folder) add({ name: folder.name, ids: free })
+    else {
+      current.unranked?.forEach((s) => add(s, true))
+      for (const sheet of book.sheets) {
+        if (sheet.id === book.active) continue
+        for (const p of sheet.board.points) if (p.series) add(p.series)
+        sheet.board.unranked?.forEach((s) => add(s))
+      }
+    }
+  }
+  for (const id of free) if (!taken.has(id)) rows.push({ id, x: 50, y: 50 })
+  return rows
 }
 export const colorPattern = /^#[0-9a-f]{6}$/i
 export const defaults: Board = {
@@ -87,7 +149,12 @@ export function readBoard(raw?: Board): Board {
   )
     throw new Error('榜单配色数据有误，已暂停写入。')
   const seen = new Set<string>()
-  for (const p of raw.points) {
+  if (raw.unranked !== undefined && !Array.isArray(raw.unranked)) throw new Error('未上榜的合集数据有误。')
+  for (const p of [
+    ...raw.points,
+    ...(raw.unranked ?? []).map((series) => ({ id: series?.ids?.[0], series })),
+  ]) {
+    if (!p.id) throw new Error('合集缺少主作品。')
     if (
       p.series &&
       (!Array.isArray(p.series.ids) ||
@@ -139,11 +206,13 @@ export function removeSheet(book: Book, id: string): Book {
   if (!sheets.length) return book
   return { active: book.active === id ? sheets[0].id : book.active, sheets }
 }
-export function place(b: Board, id: string, pos?: Point): Board {
+export function place(b: Board, id: string, pos?: Point, collection?: Series): Board {
+  if (pos && collection) return place(group(b, collection.name, collection.ids), collection.ids[0], pos)
   const old = b.points.find((p) => members(p).includes(id))
+  if (!pos) return old ? unrank(b, new Set([old.id])) : b
   const points = b.points.filter((p) => p !== old)
-  if (pos) points.push({ ...(old ?? { id }), x: clamp(pos.x), y: clamp(pos.y) })
-  return { ...b, points }
+  points.push({ ...(old ?? { id }), x: clamp(pos.x), y: clamp(pos.y) })
+  return { ...consumeGroups(b, [id]), points }
 }
 
 function spread(ids: string[], anchor: Point): Entry[] {
@@ -173,7 +242,7 @@ export function group(b: Board, name: string, ids: string[]): Board {
     if (detached.length) points.push(...spread(detached, { x: prev.x, y: prev.y + (prev.y > 50 ? -14 : 14) }))
   }
   points.push({ id, x: anchor?.x ?? 50, y: anchor?.y ?? 50, series: { name: name.trim(), ids: [...ids] } })
-  return { ...b, points }
+  return { ...consumeGroups(b, ids), points }
 }
 export function split(b: Board, p: Entry): Board {
   if (!p.series) return b
@@ -224,6 +293,17 @@ export function geometry(
 }
 export type Geometry = ReturnType<typeof geometry>
 export type LibraryGame = Pick<Game, 'id' | 'name' | 'cover_url' | 'status' | 'company' | 'aliases' | 'is_nsfw'>
+
+export function matchesPool(p: Entry, games: Map<string, LibraryGame>, q: string) {
+  return (
+    !q ||
+    p.series?.name.toLowerCase().includes(q) ||
+    members(p).some((id) => {
+      const g = games.get(id)
+      return g && [g.name, g.company, ...(g.aliases ?? [])].some((s) => s?.toLowerCase().includes(q))
+    })
+  )
+}
 
 export async function library(ctx: Context) {
   const games = new Map<string, LibraryGame>()

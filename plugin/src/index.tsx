@@ -19,6 +19,8 @@ import {
   geometry,
   library,
   place,
+  poolRows,
+  matchesPool,
   value,
   lip,
   readBook,
@@ -148,22 +150,37 @@ function page(ctx: Context, preview: Preview, safeTop: number) {
     }
   }, [])
   const ranked = useMemo(() => new Map(b.points.flatMap((p) => members(p).map((id) => [id, p] as const))), [b])
+  const pending = useMemo(() => (filter === 'new' ? poolRows(book, games, false) : []), [filter, book, games])
+  const collections = useMemo(
+    () => new Map(pending.flatMap((p) => (p.series ? [[p.id, p.series] as const] : []))),
+    [pending],
+  )
   const list = useMemo(() => {
     const q = query.trim().toLowerCase()
+    if (filter === 'new')
+      return pending
+        .filter((p) => matchesPool(p, games, q))
+        .flatMap((p) => {
+          if (p.series)
+            return [
+              {
+                id: p.id,
+                name: p.series.name,
+                company: t('collectionCount', { n: p.series.ids.length }),
+              } as LibraryGame,
+            ]
+          const g = games.get(p.id)
+          return g ? [g] : []
+        })
     return [...games.values()].filter(
       (g) =>
-        (filter === 'all' ||
-          (filter === 'new'
-            ? !ranked.has(g.id)
-            : filter === 'ranked'
-              ? ranked.has(g.id)
-              : g.status === filter)) &&
+        (filter === 'all' || (filter === 'ranked' ? ranked.has(g.id) : g.status === filter)) &&
         (!q ||
           [g.name, g.company, ranked.get(g.id)?.series?.name, ...(g.aliases || [])].some((n) =>
             n?.toLowerCase().includes(q),
           )),
     )
-  }, [games, query, filter, ranked])
+  }, [games, query, filter, ranked, pending])
   const pages = Math.max(1, Math.ceil(list.length / count))
   const index = Math.min(pageNum, pages - 1)
   const edit = (v?: Editor) => {
@@ -207,12 +224,15 @@ function page(ctx: Context, preview: Preview, safeTop: number) {
   const quick = useQuick(
     ctx,
     b,
+    book,
     games,
     ranked,
     area,
     (v) => persist(v, b),
     stop,
     (id) => edit({ mode: 'game', id }),
+    (ids, pool, initialName) =>
+      edit({ mode: 'series', ids, pool, initialName, page: 0, query: '', selected: true }),
   )
   const narrow = w < 690
   const wideChart = quick.progress === 0
@@ -231,12 +251,13 @@ function page(ctx: Context, preview: Preview, safeTop: number) {
     }
     const target = targetAt(end)
     stop()
-    if (target) persist(place(b, d.id, target), b)
+    if (target) persist(place(b, d.id, target, collections.get(d.id)), b)
     if (end.y < h || end.x < 0 || end.x > w || end.y > area.h) shelf.leave()
   }
 
   const grab: Grab = (id, source, pos, cw, ch, fromLibrary) => {
-    const series = ranked.get(id)?.series
+    const collection = fromLibrary ? collections.get(id) : undefined
+    const series = ranked.get(id)?.series ?? collection
     const covers = (series?.ids ?? [id])
       .map((mid) => games.get(mid))
       .filter((g): g is LibraryGame => !!g)
@@ -329,19 +350,23 @@ function page(ctx: Context, preview: Preview, safeTop: number) {
               return
             }
             if (fromLibrary) shelf.pin()
-            edit({ mode: 'game', id })
+            edit({ mode: 'game', id, collection })
           }
           return (
             <Box
               k={key}
               {...at(left, top, sw, sh)}
-              label={games.get(id)?.name}
+              label={collection?.name ?? games.get(id)?.name}
               onWheel={isRow ? ({ dy }) => quick.wheel(source === 'pool', dy) : fromLibrary ? wheel : undefined}
               onPan={move}
               onPress={click}
               onContextMenu={() => {
+                if (source === 'pool') {
+                  quick.open(id)
+                  return
+                }
                 if (fromLibrary) shelf.pin()
-                edit({ mode: 'game', id })
+                edit({ mode: 'game', id, collection })
               }}
             >
               {armed === key && pulse('release', false, () => finish(key))}
@@ -649,7 +674,18 @@ function page(ctx: Context, preview: Preview, safeTop: number) {
                     <IconButton k="close" icon="chevron-down" label={t('fold')} onPress={close} />
                   </Row>
                   {visible.map((g, i) =>
-                    gameCard(geo, g, i, ranked.has(g.id), grab, ranked.get(g.id)?.series?.name),
+                    gameCard(
+                      geo,
+                      g,
+                      i,
+                      ranked.has(g.id),
+                      grab,
+                      ranked.get(g.id)?.series?.name,
+                      collections
+                        .get(g.id)
+                        ?.ids.map((mid) => games.get(mid))
+                        .filter((game): game is LibraryGame => !!game),
+                    ),
                   )}
                   {!visible.length && (
                     <Box {...at(0, 57, w, geo.ch)} align="center" justify="center">

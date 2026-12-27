@@ -4,6 +4,9 @@ import {
   group,
   ordered,
   insertAt,
+  insertMany,
+  poolRows,
+  unrank,
   split,
   readBook,
   addSheet,
@@ -73,6 +76,80 @@ test('系列成员一起移动，保留另一轴坐标与相邻游戏位置', ()
   const series = { name: '系列', ids: ['c', 'd'] }
   const result = insertAt({ ...defaults, points: [a, b, { id: 'c', x: 43, y: 10, series }] }, 'y', 'd', 1)
   assert.deepEqual(ordered(result, 'y'), [a, { id: 'c', x: 43, y: 60, series }, b])
+})
+test('批量移动按原榜顺序插入，首尾同分、非连续选择与新游戏均保留另一轴', () => {
+  for (const axis of ['x', 'y']) {
+    const other = axis === 'x' ? 'y' : 'x'
+    for (const coords of [
+      [0, 15, 32, 60, 100],
+      [0, 0, 0, 0, 0],
+      [100, 100, 100, 100, 100],
+      [30, 30, 30, 30, 30],
+    ]) {
+      const b = { ...defaults, points: coords.map((v, i) => ({ id: String(i), [axis]: v, [other]: 7 * i })) }
+      const old = structuredClone(b)
+      const rows = ordered(b, axis)
+      for (let mask = 1; mask < 32; mask++)
+        for (let i = 0; i <= 5; i++) {
+          const batch = rows.filter((_, k) => mask & (1 << k))
+          const others = (p) => !batch.includes(p)
+          const result = insertMany(b, axis, batch.slice().reverse(), i)
+          const expected = [...rows.slice(0, i).filter(others), ...batch, ...rows.slice(i).filter(others)]
+          assert.deepEqual(
+            ordered(result, axis).map((p) => p.id),
+            expected.map((p) => p.id),
+          )
+          assert.deepEqual(
+            result.points.map((p) => p[other]),
+            b.points.map((p) => p[other]),
+          )
+          if (expected.every((p, k) => p === rows[k])) assert.equal(result, b)
+        }
+      const additions = Array.from({ length: 175 }, (_, k) => ({ id: 'n' + k, x: 50, y: 50 }))
+      const result = insertMany(b, axis, additions, 2)
+      assert.deepEqual(
+        ordered(result, axis)
+          .slice(2, 177)
+          .map((p) => p.id),
+        additions.map((p) => p.id),
+      )
+      assert.ok(result.points.every((p) => p[axis] >= 0 && p[axis] <= 100))
+      assert.deepEqual(b, old)
+    }
+  }
+})
+test('合集离榜后保存，成员不重复，可独立复用别的榜单和收藏夹', () => {
+  const games = new Map(['a', 'b', 'c', 'd'].map((id) => [id, { id, name: id }]))
+  const series = { name: '合辑', ids: ['a', 'b'] }
+  const first = group(defaults, series.name, series.ids)
+  const saved = unrank(first, new Set(['a']))
+  const book = readBook(undefined, JSON.parse(JSON.stringify(saved)), '原榜')
+  const rows = poolRows(book, games, false)
+  assert.deepEqual(
+    rows.map((p) => p.id),
+    ['a', 'c', 'd'],
+  )
+  assert.deepEqual(rows[0].series, series)
+  assert.equal(poolRows(book, games, true).length, 4)
+  const next = insertMany(saved, 'x', rows.slice(0, 2), 0)
+  assert.equal(next.unranked.length, 0)
+  assert.deepEqual(next.points[0].series, series)
+  assert.deepEqual(
+    poolRows(putBoard(book, next), games, false).map((p) => p.id),
+    ['d'],
+  )
+  const two = addSheet(putBoard(book, first), '复用')
+  assert.deepEqual(poolRows(two, games, false)[0].series, series)
+  const partial = putBoard(two, place(defaults, 'a', { x: 1, y: 2 }))
+  assert.deepEqual(
+    poolRows(partial, games, false).map((p) => p.id),
+    ['b', 'c', 'd'],
+  )
+  assert.deepEqual(poolRows(partial, games, false, { name: '收藏', ids: ['a', 'b', 'c'] })[0].series, {
+    name: '收藏',
+    ids: ['b', 'c'],
+  })
+  assert.throws(() => readBoard({ ...first, unranked: [series] }))
 })
 test('不同零点的 9 种组合都能往返换算', () => {
   for (const zx of [0, 50, 100])
