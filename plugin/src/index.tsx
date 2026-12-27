@@ -43,6 +43,7 @@ import { dialog, type Editor } from './edit'
 
 import { useQuick } from './quick'
 import { useFit } from './fit'
+import { displayLibrary, type TitleBook } from './titles'
 import { createPreview, usePan, useShelf, pulse, type Preview, type Motion } from './motion'
 import { useAppearance, appearanceForm } from './settings'
 const storageKey = 'boards.v2'
@@ -94,14 +95,19 @@ function page(ctx: Context, preview: Preview, safeTop: number) {
   const [book, setBook] = useState(start.book)
   const sheet = book.sheets.find((s) => s.id === book.active)!
   const b = sheet.board
-  const [games, setGames] = useState(new Map<string, LibraryGame>())
+  const [originals, setGames] = useState(new Map<string, LibraryGame>())
+  const [titles, setTitles] = useState(() => ctx.storage.get<TitleBook>('titles.v1') ?? {})
   const [loading, setLoading] = useState(true)
   const [failed, setFailed] = useState(false)
   const [reload, refresh] = useState(0)
   const shelf = useShelf()
   const appearance = useAppearance(ctx)
+  const games = useMemo(
+    () => displayLibrary(originals, titles, appearance.look.nameMode),
+    [originals, titles, appearance.look.nameMode],
+  )
   const [armed, arm] = useState('')
-  const { probes, area, sizing } = useFit()
+  const { probes, area, sizing, resize } = useFit()
   const [mounted, mount] = useState(false)
   useEffect(() => {
     if (!sizing && !mounted) mount(true)
@@ -689,7 +695,7 @@ function page(ctx: Context, preview: Preview, safeTop: number) {
           </>
         )}
       </Row>
-      <Column grow={1} basis={0} minHeight={0} align="end" justify="end" clip>
+      <Column grow={1} basis={0} minHeight={0} align="center" justify="center" clip>
         {probes}
         <Box k="workspace" width={w} height={area.h} shrink={0} clip>
           {quick.progress < 1 && (
@@ -898,6 +904,14 @@ function page(ctx: Context, preview: Preview, safeTop: number) {
           appearance,
           book,
           commit,
+          originals,
+          titles,
+          (next) => {
+            ctx.storage.set('titles.v1', next)
+            setTitles(next)
+            edit()
+          },
+          resize,
         )}
     </Column>
   )

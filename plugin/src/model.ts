@@ -1,4 +1,5 @@
 import type { Context, Game } from 'lunabox'
+import type { TitleMode } from './titles'
 
 export type Zero = 0 | 50 | 100
 export type Point = { x: number; y: number }
@@ -283,6 +284,7 @@ export type Appearance = {
   level?: 'low' | 'medium' | 'high'
   titleStyle?: 'text' | 'card'
   leadStyle?: 'diagonal' | 'square'
+  nameMode?: TitleMode
   scale: number
   library: number
 }

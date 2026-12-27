@@ -1,6 +1,6 @@
 import { Box, Row, Column, Icon, Image, Text, Tooltip } from 'lunabox'
 import type { VNode } from 'lunabox'
-import { axisLayout, leadPath, type Marker } from './layout'
+import { axisLayout, leadPath, titleWidth, wrapTitle, type Marker } from './layout'
 import {
   value,
   type Appearance,
@@ -197,12 +197,22 @@ export function gameCard(
 ) {
   const { card: w, cw, ch, origin } = geo,
     pos = origin(i)
+  const long = titleWidth(g.name, 12) > w - 16
   const card = (
     <Box k={'lib' + g.id} {...at(pos.x + offset, 0, w, ch)} radius={10} background="cardBg">
       {collection?.length ? combinedCover(collection, w, cw) : cover(g, w, cw)}
       <Column paddingX={7} paddingTop={2} gap={0}>
-        <Text text={g.name} weight="semibold" tone="strong" maxLines={1} size="sm" />
-        <Text text={groupName ? '↳ ' + groupName : g.company || '—'} tone="muted" size="xs" maxLines={1} />
+        <Text
+          text={long ? wrapTitle(g.name, w - 16, 12, 2) : g.name}
+          weight="semibold"
+          tone="strong"
+          wrap={long}
+          maxLines={long ? 2 : 1}
+          size={12}
+        />
+        {!long && (
+          <Text text={groupName ? '↳ ' + groupName : g.company || '—'} tone="muted" size="xs" maxLines={1} />
+        )}
       </Column>
       {g.status === 'completed' && (
         <Box
@@ -306,7 +316,8 @@ export function markers(
     const full = kind === 'full',
       strip = kind === 'strip'
     const side = m.cover,
-      ch = full ? h - 40 : side
+      ch = full ? Math.round(side * 1.2) : side
+    const label = lines > 1 ? wrapTitle(name, m.textWidth, font, lines) : name
     const thumb = side > 0 && (
       <Box width={side} height={ch} radius={full ? undefined : 6} clip shrink={0}>
         {g ? combinedCover(batch ?? [g], side, ch) : <Icon name="image-off" tone="muted" size={20} />}
@@ -331,19 +342,35 @@ export function markers(
           <Row width="full" align="center" paddingX={4} gap={8}>
             {thumb}
             <Column grow={1} basis={0} minWidth={0} paddingRight={4}>
-              <Text text={name} size={Math.max(11, font - 1)} weight="semibold" tone="strong" maxLines={1} />
+              <Text
+                text={label}
+                size={font}
+                weight="semibold"
+                tone="strong"
+                wrap={lines > 1}
+                maxLines={lines}
+              />
             </Column>
           </Row>
         ) : (
           <>
             {thumb}
             {full ? (
-              <Column width="full" paddingX={6} paddingTop={2} height={40}>
-                <Text text={name} size="sm" weight="semibold" wrap={!!series} maxLines={series ? 2 : 1} />
-                {!series && <Text text={g?.company || '—'} size="xs" tone="muted" maxLines={1} />}
+              <Column width="full" paddingX={6} paddingTop={2} height={h - ch}>
+                <Text text={label} size={font} weight="semibold" wrap={lines > 1} maxLines={lines} />
+                {!series && lines === 1 && (
+                  <Text text={g?.company || '—'} size="xs" tone="muted" maxLines={1} />
+                )}
               </Column>
             ) : (
-              <Text text={name} size={font} weight="semibold" tone="strong" wrap={lines > 1} maxLines={lines} />
+              <Text
+                text={label}
+                size={font}
+                weight="semibold"
+                tone="strong"
+                wrap={lines > 1}
+                maxLines={lines}
+              />
             )}
           </>
         )}

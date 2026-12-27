@@ -9,6 +9,7 @@ import {
   Input,
   Row,
   Text,
+  Tooltip,
   useState,
   useMemo,
   useRef,
@@ -404,12 +405,14 @@ export function useQuick(
                     onPress={() => remove(new Set([p.id]))}
                   />
                 </Row>
-                <Box
-                  k={'target-' + p.id}
-                  {...at(78, 0, split - 124, lineHeight)}
-                  onWheel={({ dy }) => wheel(false, dy)}
-                  onPress={() => (count ? insert(batch[0].id, left + i) : editGame(p.id))}
-                />
+                <Tooltip content={name(p.id)}>
+                  <Box
+                    k={'target-' + p.id}
+                    {...at(78, 0, split - 124, lineHeight)}
+                    onWheel={({ dy }) => wheel(false, dy)}
+                    onPress={() => (count ? insert(batch[0].id, left + i) : editGame(p.id))}
+                  />
+                </Tooltip>
                 <Box
                   {...at(42, lineHeight - 1, split - 60, 1)}
                   background="textMuted@0.1"
@@ -504,27 +507,29 @@ export function useQuick(
               const sub = g.series ? t('collectionCount', { n: g.series.ids.length }) : games.get(g.id)?.company
               const y = head + i * lineHeight
               return (
-                <Box
-                  k={'pool-row-' + g.id}
-                  {...at(0, y, w - split - 1, lineHeight)}
-                  background={chosen.has(g.id) ? 'accentSoft' : undefined}
-                  hoverBackground="accentSoft"
-                >
-                  <Row {...at(5, 0, w - split - 17, lineHeight)} gap={6} align="center">
-                    <Box width={30} align="center">
-                      <Icon
-                        name={chosen.has(g.id) ? 'check-circle' : 'circle-outline'}
-                        size={18}
-                        tone={chosen.has(g.id) ? 'accent' : 'muted'}
-                      />
-                    </Box>
-                    <Column grow={1} minWidth={0} basis={0}>
-                      <Text text={name(g.id)} weight="medium" size="sm" maxLines={1} />
-                      {sub && <Text text={sub} size="xs" tone="muted" maxLines={1} />}
-                    </Column>
-                  </Row>
-                  {ready && grab(g.id, 'pool', { x: split + 1, y }, w - split - 1, lineHeight, false)}
-                </Box>
+                <Tooltip content={name(g.id)}>
+                  <Box
+                    k={'pool-row-' + g.id}
+                    {...at(0, y, w - split - 1, lineHeight)}
+                    background={chosen.has(g.id) ? 'accentSoft' : undefined}
+                    hoverBackground="accentSoft"
+                  >
+                    <Row {...at(5, 0, w - split - 17, lineHeight)} gap={6} align="center">
+                      <Box width={30} align="center">
+                        <Icon
+                          name={chosen.has(g.id) ? 'check-circle' : 'circle-outline'}
+                          size={18}
+                          tone={chosen.has(g.id) ? 'accent' : 'muted'}
+                        />
+                      </Box>
+                      <Column grow={1} minWidth={0} basis={0}>
+                        <Text text={name(g.id)} weight="medium" size="sm" maxLines={1} />
+                        {sub && <Text text={sub} size="xs" tone="muted" maxLines={1} />}
+                      </Column>
+                    </Row>
+                    {ready && grab(g.id, 'pool', { x: split + 1, y }, w - split - 1, lineHeight, false)}
+                  </Box>
+                </Tooltip>
               )
             })}
           {(fetching || pool.length === 0) && (

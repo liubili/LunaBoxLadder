@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { layoutMarkers, axisLayout, leadPath } from '../plugin/src/layout.ts'
+import { layoutMarkers, axisLayout, leadPath, wrapTitle } from '../plugin/src/layout.ts'
 import { constrain, defaults, geometry, normal } from '../plugin/src/model.ts'
 
 const area = { w: 1664, h: 1010 }
@@ -8,6 +8,21 @@ const geo = geometry(area, false)
 const games = new Map(Array.from({ length: 180 }, (_, i) => [String(i), { name: '游戏名称 ' + i }]))
 const conflict = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
 const smart = { ...normal, style: 'smart' }
+
+test('完整卡片、分栏、小卡片与纯标题会按长名称扩展或换行', () => {
+  const name = '在月之彼岸邂逅与春天的约定特别版'
+  const lib = new Map([['0', { name }]])
+  const b = { ...defaults, points: [{ id: '0', x: 70, y: 70 }] }
+  for (const style of ['full', 'smart', 'small', 'title']) {
+    const [row] = layoutMarkers(b, geo, lib, { ...normal, style, level: 'high' })
+    assert.equal(wrapTitle(name, row.textWidth, row.font, row.lines).replaceAll('\n', ''), name)
+    if (style === 'full' || style === 'smart') assert.ok(row.lines > 1)
+    else assert.ok(row.w > 112)
+  }
+  const preview = wrapTitle(name.repeat(20), 128, 13, 2)
+  assert.ok(preview.endsWith('…'))
+  assert.equal(preview.split('\n').length, 2)
+})
 
 test('引线在各方向准确连接两端，斜角只转 45°，直角只走水平和垂直线', () => {
   const from = { x: 35, y: 24 }

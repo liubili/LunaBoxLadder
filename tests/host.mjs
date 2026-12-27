@@ -79,6 +79,7 @@ const mount = async () => {
 }
 async function measure() {
   for (const phase of ['coarse', 'fine']) {
+    for (let wait = 0; wait < 20 && !node(phase + '-ready'); wait++) await sleep(10)
     await fire(phase + '-ready', 'reachBottom')
     await sleep(85)
   }
@@ -597,6 +598,97 @@ test('智能样式和标题卡片可切换，拖引线旁的合集只改变指�
   await fire('move-free')
   globalThis.__lunabox_ui_unmount('chart')
   globalThis.__lunabox_ui_unmount('overlay')
+  assert.deepEqual(errors, [])
+})
+test('小窗在测量期间最大化时丢弃过期尺寸，单独调整宽度也会重排', async () => {
+  store = {}
+  await mount()
+  const resize = async (signal) => {
+    await fire(signal, 'reachBottom')
+    await sleep(105)
+    assert.ok(!node('coarsew0')?.on?.reachBottom)
+    await sleep(55)
+    assert.ok(node('coarse-ready'))
+  }
+  const report = async (phase, w, h) => {
+    await fire(phase + '-ready', 'reachBottom')
+    await fire(phase + 'w' + w, 'reachBottom')
+    await fire(phase + 'h' + h, 'reachBottom')
+    await sleep(125)
+  }
+  await resize('viewport')
+  await report('coarse', 2, 3)
+  await report('fine', 11, 1)
+  assert.equal(node('workspace').p.width, 684)
+  assert.equal(node('workspace').p.height, 516)
+  await resize('viewport')
+  await fire('coarsew2', 'reachBottom')
+  await fire('coarseh3', 'reachBottom')
+  await resize('viewport')
+  await report('coarse', 19, 16)
+  await report('fine', 6, 7)
+  assert.equal(node('workspace').p.width, 2296)
+  assert.equal(node('workspace').p.height, 1372)
+  assert.ok(node('move-free'))
+  await resize('viewport-width')
+  await report('coarse', 19, 16)
+  await report('fine', 13, 7)
+  assert.equal(node('workspace').p.width, 2324)
+  assert.equal(node('workspace').p.height, 1372)
+  assert.equal(board(), undefined)
+  globalThis.__lunabox_ui_unmount('chart')
+  assert.deepEqual(errors, [])
+})
+
+test('可指定官方译名、库内别名或自定义名，切换和重载不修改排名或库名', async () => {
+  const original = games[0]
+  games[0] = { ...original, name: '库中改过的标题', aliases: ['君の物語', '译名候选', 'A Tale'] }
+  store = {
+    'board.v1': {
+      zx: 50,
+      zy: 50,
+      left: '左',
+      right: '右',
+      top: '上',
+      bottom: '下',
+      points: [{ id: '0', x: 32, y: 75 }],
+    },
+  }
+  const label = () => node('pin0-0').p.label
+  await mount()
+  assert.equal(label(), games[0].name)
+  await fire('settings')
+  await fire('name-mode', 'change', 'ja')
+  assert.equal(label(), '君の物語')
+  await fire('name-mode', 'change', 'en')
+  assert.equal(label(), 'A Tale')
+  await fire('name-mode', 'change', 'official')
+  assert.equal(label(), games[0].name)
+  await fire('关闭')
+  await fire('pin0-0')
+  await fire('edit-names')
+  await fire('alias-official', 'select', '2')
+  const input = tree.find((n) => n.k?.endsWith('-custom-0'))
+  await fire(input.k, 'change', '我的简称')
+  await fire('save-names')
+  assert.equal(label(), '译名候选')
+  await fire('pin0-0')
+  await fire('edit-names')
+  await fire('prefer-name', 'change', 'custom')
+  await fire('save-names')
+  globalThis.__lunabox_ui_unmount('chart')
+  await mount()
+  assert.equal(label(), '我的简称')
+  await fire('drawer')
+  await sleep(225)
+  for (const term of ['译名候选', '我的简称', '库中改过的标题', '君の物語']) {
+    await fire('search', 'change', term)
+    assert.ok(node('lib0'))
+  }
+  assert.equal(board(), undefined)
+  assert.equal(games[0].name, '库中改过的标题')
+  games[0] = original
+  globalThis.__lunabox_ui_unmount('chart')
   assert.deepEqual(errors, [])
 })
 test('大榜单与宽屏抽屉同时打开时在宿主的 2000 节点预算内', async () => {

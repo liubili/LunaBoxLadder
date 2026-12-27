@@ -71,23 +71,49 @@ export type Marker = Bounds & {
   kind: Kind
   font: number
   lines: number
+  textWidth: number
   cover: number
   link: boolean
   card: boolean
 }
 
-function shape(
-  kind: Kind,
-  scale: number,
-  entry: Entry,
-  name: string,
-  card: boolean,
-  canvas: Canvas,
-  smart: boolean,
-) {
-  const font = Math.max(10, Math.round(14 * scale))
+// 中文和假名按全角估算，让没有空格的长标题也能分行。
+const units = (ch: string) =>
+  ch.charCodeAt(0) < 128 ? (/[ ilI.,!'|]/.test(ch) ? 0.36 : /[WM@]/.test(ch) ? 0.98 : 0.69) : 1.04
+export function titleWidth(name: string, size: number) {
+  return Math.ceil(Array.from(name).reduce((n, ch) => n + units(ch), 0) * size)
+}
+export function wrapTitle(name: string, width: number, size: number, lines: number) {
+  const chars = Array.from(name)
+  const result: string[] = []
+  let start = 0
+  while (start < chars.length && result.length < lines) {
+    let n = 0,
+      end = start,
+      space = -1
+    while (end < chars.length && (n + units(chars[end])) * size <= width) {
+      if (chars[end] === ' ') space = end
+      n += units(chars[end++])
+    }
+    if (end === chars.length) return [...result, chars.slice(start).join('')].join('\n')
+    if (result.length === lines - 1) {
+      while (end > start && (n + 1.1) * size > width) n -= units(chars[--end])
+      result.push(chars.slice(start, end).join('').trimEnd() + '…')
+      break
+    }
+    if (space > start && space - start > (end - start) * 0.65 && /[A-Za-z]/.test(chars[end])) end = space
+    end = Math.max(start + 1, end)
+    result.push(chars.slice(start, end).join('').trimEnd())
+    start = end
+    while (chars[start] === ' ') start++
+  }
+  return result.join('\n')
+}
+
+function shape(kind: Kind, scale: number, name: string, card: boolean, canvas: Canvas, smart: boolean) {
   const full = kind === 'full',
     strip = kind === 'strip'
+  const font = Math.max(10, Math.round((full || strip ? 13 : 14) * scale))
   const cover = strip
     ? Math.round(32 * scale)
     : full
@@ -96,10 +122,7 @@ function shape(
         ? Math.round(52 * scale)
         : 0
   const padding = card ? 18 : 4
-  const desired =
-    Math.ceil(Array.from(name).reduce((n, ch) => n + (ch.charCodeAt(0) < 128 ? 0.65 : 1), 0) * font) +
-    padding +
-    4
+  const desired = titleWidth(name, font) + padding + 4
   const base = Math.round(112 * scale)
   const width = full
     ? cover
@@ -107,17 +130,17 @@ function shape(
       ? Math.round(204 * scale)
       : smart
         ? limit(desired, Math.max(cover, Math.round(68 * scale)), Math.round(210 * scale))
-        : entry.series
-          ? limit((Array.from(name).length + 1) * font + padding, base, Math.round(220 * scale))
-          : base + (card ? padding : 0)
+        : limit(desired, base + (card ? padding : 0), Math.round(246 * scale))
   const w = Math.min(width, Math.floor(canvas.w - 12))
-  const lines = !strip && !full && entry.series && desired > w ? 2 : 1
+  const textWidth = w - (full ? 14 : strip ? cover + 24 : padding)
+  const lines = Math.min(full ? 3 : 2, Math.max(1, Math.ceil((desired - padding) / Math.max(1, textWidth))))
+  const textHeight = Math.ceil(font * 1.55) * lines
   const h = full
-    ? Math.round(cover * 1.2) + 40
+    ? Math.round(cover * 1.2) + Math.max(40, textHeight + 4)
     : strip
-      ? Math.max(cover + 8, 32)
-      : cover + Math.ceil(font * 1.5) * lines + (card ? 8 : 2)
-  return { w, h, font, cover, lines, kind, card }
+      ? Math.max(cover + 8, 32, textHeight + 4)
+      : cover + textHeight + (card ? 8 : 2)
+  return { w, h, font, cover, lines, kind, card, textWidth }
 }
 
 // 按从上到下的顺序找离圆点最近的空位。高档让相邻游戏共用列边，减少引线交叉。
@@ -204,7 +227,7 @@ export function layoutMarkers(b: Board, geo: Geometry, games: Map<string, Librar
       }
     } else if (columns && !dense) kind = 'strip'
     const make = (style: Kind, factor: number) =>
-      shape(style, factor, entry, name, style === 'title' && look.titleStyle === 'card', canvas, smart)
+      shape(style, factor, name, style === 'title' && look.titleStyle === 'card', canvas, smart)
     let spec = make(kind, size)
     if (spec.h > canvas.h - 12) spec = make('title', Math.min(1, size))
     const centered = () => ({

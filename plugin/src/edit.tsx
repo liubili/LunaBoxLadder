@@ -17,8 +17,11 @@ import {
 } from './model'
 
 import { appearanceForm, type useAppearance } from './settings'
+import { nameEditor, type NameEditor } from './nameEditor'
+import type { TitleBook } from './titles'
 export type Editor =
   | Panel
+  | NameEditor
   | { mode: 'settings' }
   | { mode: 'axes'; zx: Zero; zy: Zero }
   | { mode: 'game'; id: string; collection?: Series }
@@ -35,13 +38,17 @@ export function dialog(
   appearance: ReturnType<typeof useAppearance>,
   book: Book,
   commit: (v: Book) => void,
+  originals: Map<string, LibraryGame>,
+  titles: TitleBook,
+  saveTitles: (titles: TitleBook) => void,
+  resize: () => void,
 ) {
   const t = ctx.i18n.t
   const close = () => set()
   const header = (text: string) => (
     <Row align="center" gap={12}>
       <Column grow={1} minWidth={0} basis={0}>
-        <Text text={text} size="lg" tone="strong" weight="bold" maxLines={1} />
+        <Text text={text} size="lg" tone="strong" weight="bold" wrap selectable />
       </Column>
       <IconButton icon="close" label={t('close')} onPress={close} />
     </Row>
@@ -53,6 +60,15 @@ export function dialog(
     </Column>
   )
   const fail = (s: string) => ctx.ui.toast(s, 'error')
+  if (e.mode === 'titles') {
+    const original = originals.get(e.id)
+    if (original) return nameEditor(ctx, original, e, key, titles, set, saveTitles)
+    return (
+      <Box modal label={t('missing')} onClose={close}>
+        {header(t('missing'))}
+      </Box>
+    )
+  }
   if (e.mode === 'sheets' || e.mode === 'name' || e.mode === 'series' || e.mode === 'palette')
     return panel(ctx, b, games, e, key, set, save, book, commit)
   if (e.mode === 'settings')
@@ -60,6 +76,16 @@ export function dialog(
       <Box k={key} modal label={t('settings')} maxWidth={512} gap={12} onClose={close}>
         {header(t('settings'))}
         {appearanceForm(ctx, appearance)}
+        <Button
+          k="fit-window"
+          variant="ghost"
+          size="sm"
+          label={t('fitWindow')}
+          onPress={() => {
+            close()
+            resize()
+          }}
+        />
       </Box>
     )
   if (e.mode === 'axes') {
@@ -141,7 +167,7 @@ export function dialog(
                     ? p.series.name + ' · ' + t('seriesCount', { n: p.series.ids.length })
                     : games.get(p.id)?.name || t('missing')
                 }
-                maxLines={1}
+                wrap
               />
             </Column>
             <Text text={'(' + value(p.x, b.zx) + ', ' + value(p.y, b.zy) + ')'} size="sm" tone="muted" />
@@ -184,6 +210,15 @@ export function dialog(
         />
       )}
       <Row gap={8} align="center">
+        {!series && originals.has(id) && (
+          <Button
+            k="edit-names"
+            variant="ghost"
+            size="sm"
+            label={t('names.edit')}
+            onPress={() => set({ mode: 'titles', id, draft: titles[id] ?? {} })}
+          />
+        )}
         <Button
           k="series"
           icon="folder-multiple"

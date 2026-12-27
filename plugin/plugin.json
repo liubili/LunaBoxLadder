@@ -5,10 +5,10 @@
     "en-US": "Game Ladder"
   },
   "description": {
-    "zh-CN": "把游戏库里的单作或系列拖进天梯图，按喜好和风格排行。可多选快排、均分位置，或只沿 X 轴或 Y 轴微调。支持滚轮缩放、智能分栏和引线避让，每张榜单都能单独设置坐标轴、零点和配色。",
-    "en-US": "Drag games or series onto a chart and rank them by two criteria. Reorder groups, space entries evenly or move along one axis. Zoom in, arrange cards in columns and use leader lines to separate labels. Each chart has its own axes, origin and colors."
+    "zh-CN": "把游戏库里的单作或系列拖进天梯图，按喜好和风格排行。支持多选快排、均分位置、单轴拖动和滚轮缩放。可切换自定义名、译名与日英文名，用智能分栏和引线错开标题。每张榜单都能单独设置坐标轴、零点和配色。",
+    "en-US": "Rank games or series on custom charts. Reorder groups, space entries evenly, lock an axis or zoom in. Switch between library names, custom titles and translations. Use columns and leader lines for crowded charts. Set axes, origin and colors per chart."
   },
-  "version": "1.4.1",
+  "version": "1.5.0",
   "icon": "assets/ladder.svg",
   "apiVersion": 1,
   "engines": {

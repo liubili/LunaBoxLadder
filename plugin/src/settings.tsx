@@ -1,4 +1,5 @@
-import { Box, Button, Column, IconButton, Row, Spacer, Tabs, Text, useState } from 'lunabox'
+import { Box, Button, Column, IconButton, Row, Select, Spacer, Tabs, Text, useState } from 'lunabox'
+import { titleModes, type TitleMode } from './titles'
 import type { Context } from 'lunabox'
 import { clamp, type Appearance, normal } from './model'
 
@@ -14,6 +15,7 @@ export function readAppearance(ctx: Context): Appearance {
     ...(old?.level === 'medium' || old?.level === 'high' ? { level: old.level } : {}),
     ...(old?.titleStyle === 'card' ? { titleStyle: old.titleStyle } : {}),
     ...(old?.leadStyle === 'square' ? { leadStyle: old.leadStyle } : {}),
+    ...(old?.nameMode && titleModes.includes(old.nameMode) ? { nameMode: old.nameMode } : {}),
     scale: clamp(Number(old?.scale) || normal.scale, 60, 160),
     library: clamp(Number(old?.library) || normal.library, 80, 170),
   }
@@ -99,6 +101,19 @@ export function appearanceForm(ctx: Context, state: ReturnType<typeof useAppeara
           />
         </Box>
       </Row>
+      <Row align="center" gap={10}>
+        <Text text={t('nameMode')} weight="medium" />
+        <Spacer />
+        <Box width={222}>
+          <Select
+            k="name-mode"
+            value={look.nameMode ?? 'custom'}
+            options={titleModes.map((value) => ({ value, label: t('names.' + value) }))}
+            onChange={(value) => set({ ...look, nameMode: value as TitleMode })}
+          />
+        </Box>
+      </Row>
+      <Text text={t('names.hint')} wrap size="xs" tone="muted" />
       {adjust('scale', t('chartSize'), 60, 160, '%')}
       {adjust('library', t('libSize'), 80, 170, ' px')}
       <Row align="center">
