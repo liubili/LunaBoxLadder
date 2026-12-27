@@ -1,8 +1,15 @@
 # LunaBox 游戏天梯
 
+[![最新版本](https://img.shields.io/github/v/release/liubili/LunaBoxLadder?color=4773ac)](https://github.com/liubili/LunaBoxLadder/releases/latest)
+[![发布包总下载量](https://img.shields.io/github/downloads/liubili/LunaBoxLadder/total?color=27867c)](https://github.com/liubili/LunaBoxLadder/releases)
+[![GitHub Stars](https://img.shields.io/github/stars/liubili/LunaBoxLadder?style=flat&color=e0a333)](https://github.com/liubili/LunaBoxLadder/stargazers)
+[![许可证](https://img.shields.io/badge/license-AGPL--3.0--only-7160aa)](LICENSE)
+
 把 [LunaBox](https://github.com/Saramanda9988/LunaBox) 游戏库里的作品拖到坐标图上，按单作或系列排出自己的榜单。你可以用左右两端表示「剧情」和「萌」，用高度表示喜好程度，也可以为每张榜单设置不同的方向名称、零点和颜色。
 
-![系列榜示例，三部作品共用一个名次](previews/series.png)
+![同一张游戏天梯，左上为分栏引线，右下为小卡片](previews/cover.png)
+
+*开发版预览 · 同一张榜单，左上用引线连接分栏卡片，右下直接在坐标上显示游戏封面。*
 
 ## 安装
 
@@ -10,7 +17,7 @@
 
 1. 获取安装包 `LunaBox-Ladder.zip`。如果手里只有源码，按下方的[构建步骤](#构建与测试)生成安装包。
 2. 在 LunaBox 打开「插件 → 我的插件 → 从 ZIP 安装」，选择安装包并启用「游戏天梯」。
-3. 从左侧「游戏天梯」进入，鼠标移到底部游戏库，拖入第一部作品。截图使用演示数据，新建榜单初始为空。
+3. 从左侧「游戏天梯」进入，鼠标移到底部游戏库，拖入第一部作品。新建榜单初始为空。
 
 升级后如仍显示旧界面，在插件详情页点「重新加载」。`LunaBox-Ladder-source.zip` 是开发用源码包。
 
@@ -61,3 +68,12 @@ npm run verify
 ## 许可证
 
 游戏天梯采用 [GNU AGPL 第 3 版](LICENSE)（`AGPL-3.0-only`）。版权与许可声明见 [NOTICE](plugin/NOTICE)。LunaBox 及其 SDK 由各自的维护者提供。
+
+## Star 趋势
+
+<a href="https://www.star-history.com/#liubili/LunaBoxLadder&amp;Date">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=liubili/LunaBoxLadder&amp;type=Date&amp;theme=dark">
+    <img alt="LunaBoxLadder 的 GitHub Star 数量变化" src="https://api.star-history.com/svg?repos=liubili/LunaBoxLadder&amp;type=Date" width="800">
+  </picture>
+</a>
