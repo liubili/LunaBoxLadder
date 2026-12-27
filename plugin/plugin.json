@@ -8,7 +8,7 @@
     "zh-CN": "把单作或系列拖进天梯图，也能按 X 轴或 Y 轴快速排序。每张榜单可自定义坐标轴、零点和配色。",
     "en-US": "Rank games or series on a chart or sort by one axis. Customize axes, origins and colors for each chart."
   },
-  "version": "1.3.2",
+  "version": "1.3.3",
   "icon": "assets/ladder.svg",
   "apiVersion": 1,
   "engines": {

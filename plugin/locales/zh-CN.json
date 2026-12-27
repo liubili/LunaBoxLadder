@@ -96,6 +96,7 @@
   "nGames": "{n} 部",
   "showAll": "全部游戏",
   "quick": "快速排序",
+  "distribute": "均分位置",
   "sort.x": "X 轴",
   "sort.y": "Y 轴",
   "backChart": "返回天梯",

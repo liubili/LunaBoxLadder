@@ -299,6 +299,31 @@ test('快速排序支持拖入、预览、换轴、把手重排、撤销和搜�
   globalThis.__lunabox_ui_unmount('chart')
   assert.deepEqual(errors, [])
 })
+test('快排均分处理所有页，保留当前页，换轴后可分别撤销', async () => {
+  const points = games.slice(0, 27).map((g, i) => ({ id: g.id, x: 40 - i, y: 95 - i }))
+  store = { 'board.v1': { zx: 0, zy: 50, left: '左', right: '右', top: '上', bottom: '下', points } }
+  await mount()
+  await fire('quick')
+  await sleep(255)
+  await fire('sort-next')
+  await fire('check-26')
+  assert.ok(!node('distribute'))
+  await fire('clear-picked')
+  await fire('distribute')
+  assert.ok(node('rank-row-26') && node('distribute').p.disabled)
+  const vertical = points.map((p, i) => ({ ...p, y: ((26 - i) * 100) / 26 }))
+  assert.deepEqual(board().points, vertical)
+  await fire('sort-x')
+  await fire('distribute')
+  assert.deepEqual(board().points, vertical.map((p) => ({ ...p, x: p.y })))
+  await fire('undo')
+  assert.deepEqual(board().points, vertical)
+  await fire('undo')
+  assert.deepEqual(board().points, points)
+  assert.ok(node('undo').p.disabled)
+  globalThis.__lunabox_ui_unmount('chart')
+  assert.deepEqual(errors, [])
+})
 test('快排多选可以跨页拖入、整体调序、批量移出或撤销，合集移出和重载后仍可搜索', async () => {
   store = {
     'board.v1': {

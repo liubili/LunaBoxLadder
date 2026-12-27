@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {
   group,
   ordered,
+  distribute,
   insertAt,
   insertMany,
   poolRows,
@@ -21,6 +22,38 @@ import {
   readBoard,
   value,
 } from '../plugin/src/model.ts'
+
+test('均分位置按当前名次覆盖整轴，同分、系列、零点和另一轴保持原有含义', () => {
+  const board = {
+    ...defaults,
+    zx: 0,
+    zy: 100,
+    points: [
+      { id: 'a', x: 80, y: 10 },
+      { id: 'b', x: 20, y: 10, series: { name: '系列', ids: ['b', 'e'] } },
+      { id: 'c', x: 20, y: 80 },
+      { id: 'd', x: 20, y: 80 },
+    ],
+    unranked: [{ name: '候选', ids: ['f', 'g'] }],
+  }
+  const original = structuredClone(board)
+  for (const axis of ['x', 'y']) {
+    const other = axis === 'x' ? 'y' : 'x'
+    const next = distribute(board, axis)
+    const rows = ordered(next, axis)
+    assert.deepEqual(rows.map((p) => p.id), ['c', 'd', 'b', 'a'])
+    const coords = [0, 100 / 3, 200 / 3, 100]
+    assert.deepEqual(rows.map((p) => p[axis]), axis === 'x' ? coords : coords.reverse())
+    assert.deepEqual(next.points.map((p) => [p.id, p[other]]), board.points.map((p) => [p.id, p[other]]))
+    assert.deepEqual(next.points[1].series, board.points[1].series)
+    assert.deepEqual(next.unranked, board.unranked)
+    assert.equal(distribute(next, axis), next)
+    assert.equal(distribute(defaults, axis), defaults)
+    const single = { ...board, points: board.points.slice(0, 1) }
+    assert.equal(distribute(single, axis), single)
+  }
+  assert.deepEqual(board, original)
+})
 
 test('单轴排序覆盖首尾、同分、原位、插入及两个方向的所有行间落点', () => {
   for (const axis of ['x', 'y']) {

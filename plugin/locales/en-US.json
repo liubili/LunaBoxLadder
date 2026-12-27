@@ -96,6 +96,7 @@
   "nGames": "{n} games",
   "showAll": "All games",
   "quick": "Quick sort",
+  "distribute": "Space evenly",
   "sort.x": "X axis",
   "sort.y": "Y axis",
   "backChart": "Back to chart",

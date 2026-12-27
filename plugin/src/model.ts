@@ -19,6 +19,18 @@ export function ordered(board: Board, axis: Axis) {
     .slice()
     .sort((a, b) => distance(a, axis) - distance(b, axis) || (axis === 'x' ? b.y - a.y : a.x - b.x))
 }
+// 按整榜名次计算，保留小数坐标。首尾落在轴的两端，零点只影响显示读数。
+export function distribute(board: Board, axis: Axis): Board {
+  const last = board.points.length - 1
+  if (last < 1) return board
+  const updates = new Map<string, Entry>()
+  ordered(board, axis).forEach((p, i) => {
+    const position = ((axis === 'x' ? i : last - i) * 100) / last
+    if (p[axis] !== position) updates.set(p.id, { ...p, [axis]: position })
+  })
+  if (!updates.size) return board
+  return { ...board, points: board.points.map((p) => updates.get(p.id) ?? p) }
+}
 // slot 是移动前的行间位置，移除上方的选中行后才是实际插入位置。
 export function insertionIndex(rows: Entry[], slot: number, selected: ReadonlySet<string>) {
   let index = 0

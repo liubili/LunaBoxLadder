@@ -17,6 +17,7 @@ import type { Context, Category } from 'lunabox'
 import { at, ladderGlyph, type Grab } from './chart'
 import {
   clamp,
+  distribute,
   insertMany,
   matchesPool,
   poolRows,
@@ -99,6 +100,7 @@ export function useQuick(
     [chosen, fromLeft, rows, all],
   )
   const count = batch.length
+  const spaced = useMemo(() => (ready && !count ? distribute(b, axis) : b), [ready, count, b, axis])
   const left = clamp(start, 0, Math.max(0, rows.length - capacity))
   const right = clamp(poolStart, 0, Math.max(0, pool.length - capacity))
   const visible = rows.slice(left, left + capacity)
@@ -340,7 +342,20 @@ export function useQuick(
                 onPress={() => remove(chosen)}
               />
             )}
-            {!count && split > 365 && <Text text={t('count', { n: rows.length })} tone="muted" size="sm" />}
+            {!count && split > 480 && <Text text={t('count', { n: rows.length })} tone="muted" size="sm" />}
+            {!count && (
+              <Button
+                k="distribute"
+                size="sm"
+                variant="secondary"
+                label={t('distribute')}
+                disabled={spaced === b}
+                onPress={() => {
+                  stop()
+                  if (spaced !== b) save(spaced)
+                }}
+              />
+            )}
           </Row>
           <Box {...at(0, head - 1, split, 1)} background="textMuted@0.18" />
           {visible.map((p, i) => {
