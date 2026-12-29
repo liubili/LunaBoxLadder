@@ -1,0 +1,52 @@
+name: Sync Ladder to Umbra
+on:
+  workflow_run:
+    workflows: [Ladder release]
+    types: [completed]
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: umbra-game-ladder
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    if: >-
+      github.repository == 'liubili/LunaBoxLadder' &&
+      github.ref == 'refs/heads/main' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.path == '.github/workflows/release.yml' &&
+      github.event.workflow_run.event == 'release' &&
+      github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: umbra
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-${{ github.event.workflow_run.run_attempt }}
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/candidate
+      - name: Verify published release and installation ZIP
+        id: verify
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/umbra.mjs verify
+      - name: Upload verified release to Umbra
+        if: steps.verify.outputs.ready == 'true'
+        env:
+          UMBRA_API_URL: ${{ vars.UMBRA_API_URL }}
+          UMBRA_PUBLISH_TOKEN: ${{ secrets.UMBRA_PUBLISH_TOKEN }}
+        run: node scripts/umbra.mjs upload

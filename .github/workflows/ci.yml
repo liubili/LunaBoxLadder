@@ -24,6 +24,7 @@ jobs:
       - run: npm run verify
       - run: ./tests/check-package.ps1
         shell: pwsh
+      - run: node --test tests/release.mjs
       - name: Checkout the LunaBox v2.2.0 SDK runtime
         uses: actions/checkout@v4
         with:
