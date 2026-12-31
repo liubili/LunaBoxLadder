@@ -144,7 +144,15 @@ function shape(kind: Kind, scale: number, name: string, card: boolean, canvas: C
 }
 
 // 按从上到下的顺序找离圆点最近的空位。高档让相邻游戏共用列边，减少引线交叉。
-function freeSlot(anchor: Point, w: number, h: number, canvas: Canvas, occupied: Bounds[], columns: boolean) {
+function freeSlot(
+  anchor: Point,
+  w: number,
+  h: number,
+  canvas: Canvas,
+  occupied: Bounds[],
+  columns: boolean,
+  axis?: Bounds,
+) {
   const xMax = Math.floor(canvas.w - w - 6),
     yMax = Math.floor(canvas.h - h - 6)
   if (xMax < 6 || yMax < 6) return
@@ -156,6 +164,8 @@ function freeSlot(anchor: Point, w: number, h: number, canvas: Canvas, occupied:
   const xs: number[] = []
   if (!columns) {
     xs.push(Math.round(anchor.x + 18), Math.round(anchor.x - w - 18))
+    // 端点就在轴名下方时，优先在轴名两侧找同一高度的空位。
+    if (axis) xs.push(axis.x + axis.w + 6, axis.x - w - 6)
   }
   for (let x = start; x <= xMax; x += stride) xs.push(x)
   xs.sort((a, b) => Math.abs(a + w / 2 - anchor.x) - Math.abs(b + w / 2 - anchor.x))
@@ -242,12 +252,13 @@ export function layoutMarkers(b: Board, geo: Geometry, games: Map<string, Librar
       spec = make('title', scale)
       rect = centered()
     }
-    const link = leads || (smart ? collision() : fixed.some((r) => overlap(rect, r, 3)))
+    const axis = fixed.find((r) => overlap(rect, r, 3))
+    const link = leads || (smart ? collision() : !!axis)
     if (link) {
-      let slot = freeSlot(anchor, spec.w, spec.h, canvas, occupied, columns)
+      let slot = freeSlot(anchor, spec.w, spec.h, canvas, occupied, columns, axis)
       if (!slot && smart) {
         spec = make('title', Math.min(size, 0.86))
-        slot = freeSlot(anchor, spec.w, spec.h, canvas, occupied, false)
+        slot = freeSlot(anchor, spec.w, spec.h, canvas, occupied, false, axis)
       }
       rect = slot ?? centered()
     }

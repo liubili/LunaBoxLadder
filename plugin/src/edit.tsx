@@ -1,5 +1,6 @@
 import { Box, Button, Column, IconButton, Input, Row, Spacer, Tabs, Text } from 'lunabox'
 import type { Context } from 'lunabox'
+import { Dialog } from './dialog'
 import { panel, type Panel } from './panels'
 import {
   type Book,
@@ -64,16 +65,16 @@ export function dialog(
     const original = originals.get(e.id)
     if (original) return nameEditor(ctx, original, e, key, titles, set, saveTitles)
     return (
-      <Box modal label={t('missing')} onClose={close}>
+      <Dialog label={t('missing')} onClose={close}>
         {header(t('missing'))}
-      </Box>
+      </Dialog>
     )
   }
   if (e.mode === 'sheets' || e.mode === 'name' || e.mode === 'series' || e.mode === 'palette')
     return panel(ctx, b, games, e, key, set, save, book, commit)
   if (e.mode === 'settings')
     return (
-      <Box k={key} modal label={t('settings')} maxWidth={512} gap={12} onClose={close}>
+      <Dialog k={key} label={t('settings')} maxWidth={512} gap={12} onClose={close}>
         {header(t('settings'))}
         {appearanceForm(ctx, appearance)}
         <Button
@@ -86,7 +87,7 @@ export function dialog(
             resize()
           }}
         />
-      </Box>
+      </Dialog>
     )
   if (e.mode === 'axes') {
     const directions: Array<keyof Labels> = ['left', 'right', 'top', 'bottom']
@@ -106,7 +107,7 @@ export function dialog(
       </Row>
     )
     return (
-      <Box k={key} modal label={t('axes')} maxWidth={464} onClose={close} gap={16}>
+      <Dialog k={key} label={t('axes')} maxWidth={464} onClose={close} gap={16}>
         {header(t('axes'))}
         <Row gap={14}>
           {field('left', t('left'), b.left)}
@@ -137,14 +138,14 @@ export function dialog(
             }}
           />
         </Row>
-      </Box>
+      </Dialog>
     )
   }
   if (e.mode === 'ranking') {
     const sorted = ordered(b, 'y')
     const total = Math.max(1, Math.ceil(sorted.length / 8))
     return (
-      <Box k={key} modal label={t('ranking')} maxWidth={476} gap={10} onClose={close}>
+      <Dialog k={key} label={t('ranking')} maxWidth={476} gap={10} onClose={close}>
         {header(t('ranking') + ' · ' + t('count', { n: sorted.length }))}
         <Text text={t('order')} tone="muted" size="sm" />
         {sorted.slice(e.page * 8, e.page * 8 + 8).map((p, i) => (
@@ -188,7 +189,7 @@ export function dialog(
             />
           </Row>
         )}
-      </Box>
+      </Dialog>
     )
   }
   const pos = b.points.find((p) => members(p).includes(e.id))
@@ -198,7 +199,7 @@ export function dialog(
   const x = String(value(pos?.x ?? 50, b.zx)),
     y = String(value(pos?.y ?? 50, b.zy))
   return (
-    <Box k={key} modal maxWidth={454} label={t('position')} onClose={close} gap={16}>
+    <Dialog k={key} maxWidth={454} label={t('position')} onClose={close} gap={16}>
       {header(series?.name || games.get(id)?.name || t('missing'))}
       {series && (
         <Text
@@ -269,6 +270,6 @@ export function dialog(
           }}
         />
       </Row>
-    </Box>
+    </Dialog>
   )
 }

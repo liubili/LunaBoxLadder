@@ -35,5 +35,18 @@ jobs:
           sparse-checkout: packages/backend/plugin/sdk_runtime.go
           sparse-checkout-cone-mode: false
       - run: npm run test:host
+      - name: Checkout the LunaBox v2.3.0 SDK runtime
+        uses: actions/checkout@v4
+        with:
+          repository: Saramanda9988/LunaBox
+          ref: fb54279fefe4d8fbd082ed6e2c3935338759c0c0
+          path: .lunabox/v2.3
+          persist-credentials: false
+          sparse-checkout: packages/backend/plugin/sdk_runtime.js
+          sparse-checkout-cone-mode: false
+      - name: Test native layout on LunaBox v2.3.0
+        run: node --test tests/host.mjs
+        env:
+          LUNABOX_SOURCE: .lunabox/v2.3
       - name: Check tracked files
         run: git diff --exit-code HEAD --

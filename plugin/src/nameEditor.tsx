@@ -1,5 +1,6 @@
 import { Box, Button, Column, DropdownMenu, IconButton, Input, Row, Select, Spacer, Text } from 'lunabox'
 import type { Context } from 'lunabox'
+import { Dialog } from './dialog'
 import type { LibraryGame } from './model'
 import {
   candidates,
@@ -32,7 +33,7 @@ export function nameEditor(
   const names = candidates(game)
   const fieldKey = (kind: keyof GameTitles) => key + '-' + kind + '-' + (e.revisions?.[kind] ?? 0)
   return (
-    <Box modal k={key} label={t('names.edit')} maxWidth={540} gap={12} onClose={() => set()}>
+    <Dialog k={key} label={t('names.edit')} maxWidth={540} gap={12} onClose={() => set()}>
       <Row align="center">
         <Text text={t('names.edit')} weight="bold" size="lg" />
         <Spacer />
@@ -113,6 +114,6 @@ export function nameEditor(
           }}
         />
       </Row>
-    </Box>
+    </Dialog>
   )
 }

@@ -20,12 +20,12 @@ npm run verify
 测试会在 Node.js 中执行所选 LunaBox 源码里的 JavaScript 运行时，请使用可信源码。以下命令只检出测试需要的文件。
 
 ```sh
-git clone --depth 1 --branch v2.2.0 --filter=blob:none --sparse https://github.com/Saramanda9988/LunaBox.git .lunabox
-git -C .lunabox sparse-checkout set --no-cone /packages/backend/plugin/sdk_runtime.go
+git clone --depth 1 --branch v2.3.0 --filter=blob:none --sparse https://github.com/Saramanda9988/LunaBox.git .lunabox
+git -C .lunabox sparse-checkout set --no-cone /packages/backend/plugin/sdk_runtime.js
 npm run test:host
 ```
 
-已有本地源码时，设置环境变量 `LUNABOX_SOURCE` 指向 LunaBox 源码根目录即可。CI 固定使用提交 `30c6417bd4e8294a294af0edc939270da1df8383`。
+已有本地源码时，设置环境变量 `LUNABOX_SOURCE` 指向 LunaBox 源码根目录即可。CI 分别验证 2.3.0 的容器布局回调和 2.2.0 的网格测量。单独测试 2.2.0 时，请检出该版本的 `packages/backend/plugin/sdk_runtime.go`。
 
 集成测试用内存游戏库模拟拖动、搜索、榜单操作和重载。修改界面后，请另用 LunaBox 桌面版检查缩放、悬停、拖放和弹窗。
 

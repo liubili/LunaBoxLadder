@@ -1,5 +1,6 @@
 import { Box, Button, Column, Icon, IconButton, Input, Row, Spacer, Tabs, Text } from 'lunabox'
 import type { Context } from 'lunabox'
+import { Dialog } from './dialog'
 import {
   addSheet,
   removeSheet,
@@ -78,7 +79,7 @@ export function panel(
     ) : null
   if (e.mode === 'sheets') {
     return (
-      <Box k={key} modal maxWidth={514} label={t('boards')} gap={10} onClose={close}>
+      <Dialog k={key} maxWidth={514} label={t('boards')} gap={10} onClose={close}>
         {header(t('boards'))}
         {book.sheets.slice(e.page * 6, e.page * 6 + 6).map((s) => (
           <Row
@@ -131,7 +132,7 @@ export function panel(
             onPress={() => set({ mode: 'name', action: 'create', id: book.active })}
           />
         </Row>
-      </Box>
+      </Dialog>
     )
   }
   if (e.mode === 'name') {
@@ -144,7 +145,7 @@ export function panel(
           ? Array.from(s.name).slice(0, 17).join('') + t('copySuffix')
           : ''
     return (
-      <Box k={key} modal maxWidth={410} gap={14} label={t(e.action)} onClose={close}>
+      <Dialog k={key} maxWidth={410} gap={14} label={t(e.action)} onClose={close}>
         {header(t(e.action))}
         {deleting ? (
           <Text text={t('deleteAsk', { name: s.name })} wrap />
@@ -181,7 +182,7 @@ export function panel(
             }}
           />
         </Row>
-      </Box>
+      </Dialog>
     )
   }
   if (e.mode === 'palette') {
@@ -207,7 +208,7 @@ export function panel(
     }
     const read = (v?: Record<string, string>) => (v?.[field] ?? value).trim()
     return (
-      <Box k={key} modal label={t('palette')} maxWidth={510} gap={12} onClose={close}>
+      <Dialog k={key} label={t('palette')} maxWidth={510} gap={12} onClose={close}>
         {header(t('palette'))}
         <Row
           height={66}
@@ -321,7 +322,7 @@ export function panel(
             }}
           />
         </Row>
-      </Box>
+      </Dialog>
     )
   }
   const id = e.ids[0]
@@ -347,7 +348,7 @@ export function panel(
       .slice(0, 64)
       .join('')
   return (
-    <Box k={key} modal maxWidth={508} label={title} gap={10} onClose={close}>
+    <Dialog k={key} maxWidth={508} label={title} gap={10} onClose={close}>
       {header(title + ' · ' + t('nGames', { n: e.ids.length }))}
       <Row gap={12} align="center">
         <Text text={t('seriesName')} />
@@ -430,6 +431,6 @@ export function panel(
           }}
         />
       </Row>
-    </Box>
+    </Dialog>
   )
 }

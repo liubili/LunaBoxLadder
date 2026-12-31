@@ -1,4 +1,4 @@
-// 使用 v2.2.0 内嵌的 SDK 执行打包入口，避免测试替身和宿主在事件、hooks 上有差异。
+// 2.2 的 SDK 内嵌在 Go 源码中，2.3 改成了独立的 JS 文件。
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -7,11 +7,12 @@ import { setTimeout as sleep } from 'node:timers/promises'
 
 const read = (p) => readFileSync(p, 'utf8')
 const data = (s) => 'data:text/javascript;base64,' + Buffer.from(s).toString('base64')
-const runtime = join(process.env.LUNABOX_SOURCE || '.lunabox', 'packages/backend/plugin/sdk_runtime.go')
-if (!existsSync(runtime)) {
-  throw new Error('请按 CONTRIBUTING.md 设置 LUNABOX_SOURCE，指向可信的 LunaBox v2.2.0 源码目录。')
+const runtime = join(process.env.LUNABOX_SOURCE || '.lunabox', 'packages/backend/plugin/sdk_runtime')
+const nativeLayout = existsSync(runtime + '.js')
+if (!nativeLayout && !existsSync(runtime + '.go')) {
+  throw new Error('请按 CONTRIBUTING.md 设置 LUNABOX_SOURCE，指向可信的 LunaBox 源码目录。')
 }
-const sdk = read(runtime).match(/const lunaboxRuntimeJS = `([^`]+)`/)?.[1]
+const sdk = nativeLayout ? read(runtime + '.js') : read(runtime + '.go').match(/const lunaboxRuntimeJS = `([^`]+)`/)?.[1]
 assert.ok(sdk, '未找到内嵌 SDK，请检查 LunaBox 源码版本。')
 const { apply } = await import(
   data(read('plugin/main.js').replace(/"lunabox(?:\/jsx-runtime)?"/g, JSON.stringify(data(sdk))))
@@ -78,6 +79,11 @@ const mount = async () => {
   await measure()
 }
 async function measure() {
+  if (nativeLayout) {
+    await fire('bounds', 'layout', { width: 2304, height: 1373 })
+    await sleep(20)
+    return
+  }
   for (const phase of ['coarse', 'fine']) {
     for (let wait = 0; wait < 20 && !node(phase + '-ready'); wait++) await sleep(10)
     await fire(phase + '-ready', 'reachBottom')
@@ -149,7 +155,7 @@ test('原生 SDK 的侧栏、抽屉、搜索、拖动、编辑、移出、撤销
   assert.equal(board().zy, 0)
   assert.equal(board().left, '叙事')
   assert.deepEqual(board().points[0], pos)
-  await fire('pin133-0', 'contextMenu')
+  await fire('pin133-0', nativeLayout ? 'press' : 'contextMenu')
   await fire('移出天梯')
   assert.equal(board().points.length, 0)
   await fire('undo')
@@ -600,7 +606,48 @@ test('智能样式和标题卡片可切换，拖引线旁的合集只改变指�
   globalThis.__lunabox_ui_unmount('overlay')
   assert.deepEqual(errors, [])
 })
-test('小窗在测量期间最大化时丢弃过期尺寸，单独调整宽度也会重排', async () => {
+test('2.3 容器占满可用宽度，侧栏切换、最小化和最大化时跟随真实布局', { skip: !nativeLayout }, async () => {
+  store = {}
+  await mount()
+  assert.equal(node('bounds').p.width, 'full')
+  assert.equal(node('workspace').p.width, 2304)
+  assert.equal(node('chart').p.width, 2304)
+  assert.equal(node('chart').p.height, 1343)
+  assert.ok(node('move-free'))
+  assert.ok(!node('viewport'))
+  const layout = (width, height) => fire('bounds', 'layout', { x: 256, y: 66, width, height })
+  await layout(684, 516)
+  assert.equal(node('workspace').p.width, 684)
+  await layout(0, 0)
+  assert.equal(node('workspace').p.width, 684)
+  await layout(2304, 1373)
+  await layout(2527.8, 1373)
+  await sleep(200)
+  assert.equal(node('chart').p.width, 2528)
+  assert.equal(node('chart').p.height, 1343)
+  await fire('settings')
+  await fire('fit-window')
+  await fire('bounds-1', 'layout', { width: 4096, height: 2200 })
+  assert.equal(node('workspace').p.width, 4096)
+  assert.ok(!node('viewport'))
+  assert.equal(board(), undefined)
+  globalThis.__lunabox_ui_unmount('chart')
+})
+
+test('迟到的原生尺寸覆盖旧探测结果，后续计时器不会把宽度改回 448', async () => {
+  store = {}
+  globalThis.__lunabox_ui_mount('chart', slots['sidebar.page'].render, '{}')
+  await sleep(150)
+  await fire('coarsew0', 'reachBottom')
+  await fire('viewport', 'reachBottom')
+  await fire('bounds', 'layout', { width: 2304, height: 1373 })
+  await sleep(230)
+  assert.equal(node('workspace').p.width, 2304)
+  assert.ok(!node('viewport'))
+  globalThis.__lunabox_ui_unmount('chart')
+})
+
+test('2.2 小窗测量期间最大化时丢弃过期尺寸，单独调整宽度也会重排', { skip: nativeLayout }, async () => {
   store = {}
   await mount()
   const resize = async (signal) => {
@@ -713,19 +760,22 @@ test('大榜单与宽屏抽屉同时打开时在宿主的 2000 节点预算内',
   assert.deepEqual(errors.splice(0), [locale.full])
   await fire('clear-picked')
   await fire('ranking')
-  await fire('viewport', 'reachBottom')
-  await sleep(110)
-  await measure()
+  await resizeLargeChart()
   globalThis.__lunabox_ui_unmount('chart')
   await mount()
   await fire('drawer')
   await sleep(230)
   await fire('ranking')
-  await fire('viewport', 'reachBottom')
-  await sleep(110)
-  await measure()
+  await resizeLargeChart()
   assert.ok(peak <= 2000, 'peak=' + peak)
   assert.deepEqual(errors, [])
   globalThis.__lunabox_ui_unmount('chart')
   console.log('最大节点数', peak)
 })
+
+async function resizeLargeChart() {
+  if (nativeLayout) return fire('bounds', 'layout', { width: 3708, height: 2108 })
+  await fire('viewport', 'reachBottom')
+  await sleep(110)
+  await measure()
+}

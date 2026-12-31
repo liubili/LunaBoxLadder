@@ -1,6 +1,6 @@
 {
   "name": "lunabox-game-ladder",
-  "version": "1.5.0",
+  "version": "1.5.1",
   "description": "LunaBox 游戏天梯，支持单作和系列排行、多张榜单与自定义坐标轴。",
   "author": "liubiliGrass",
   "license": "AGPL-3.0-only",
@@ -18,7 +18,7 @@
   },
   "devDependencies": {
     "esbuild": "0.28.2",
-    "lunabox": "1.1.0",
+    "lunabox": "1.2.0",
     "typescript": "5.9.3"
   }
 }

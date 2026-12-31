@@ -107,7 +107,7 @@ function page(ctx: Context, preview: Preview, safeTop: number) {
     [originals, titles, appearance.look.nameMode],
   )
   const [armed, arm] = useState('')
-  const { probes, area, sizing, resize } = useFit()
+  const { bounds, probes, area, sizing, resize } = useFit()
   const [mounted, mount] = useState(false)
   useEffect(() => {
     if (!sizing && !mounted) mount(true)
@@ -410,6 +410,14 @@ function page(ctx: Context, preview: Preview, safeTop: number) {
             if (fromLibrary) shelf.pin()
             edit({ mode: 'game', id, collection })
           }
+          // 2.2 仍支持右键编辑，2.3 已移除 Box 的 contextMenu 事件。
+          const legacyMenu = {
+            onContextMenu: () => {
+              if (source === 'pool') return quick.open(id)
+              if (fromLibrary) shelf.pin()
+              edit({ mode: 'game', id, collection })
+            },
+          }
           return (
             <Box
               k={key}
@@ -424,14 +432,7 @@ function page(ctx: Context, preview: Preview, safeTop: number) {
               }
               onPan={move}
               onPress={click}
-              onContextMenu={() => {
-                if (source === 'pool') {
-                  quick.open(id)
-                  return
-                }
-                if (fromLibrary) shelf.pin()
-                edit({ mode: 'game', id, collection })
-              }}
+              {...legacyMenu}
             >
               {armed === key && pulse('release', false, () => finish(key))}
             </Box>
@@ -695,7 +696,7 @@ function page(ctx: Context, preview: Preview, safeTop: number) {
           </>
         )}
       </Row>
-      <Column grow={1} basis={0} minHeight={0} align="center" justify="center" clip>
+      <Column {...bounds} width="full" grow={1} basis={0} minHeight={0} align="center" justify="center" clip>
         {probes}
         <Box k="workspace" width={w} height={area.h} shrink={0} clip>
           {quick.progress < 1 && (

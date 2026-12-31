@@ -1,4 +1,4 @@
-import { Box, Grid, ScrollArea, useEffect, useRef, useState } from 'lunabox'
+import { Box, Grid, ScrollArea, useEffect, useRef, useState, type LayoutEvent } from 'lunabox'
 
 // 2.2 的侧栏没有尺寸回调。按 Grid 的原生列数规则检测换行，两次测量把边距误差缩小到 4 个逻辑像素以内。
 const widths = Array.from({ length: 34 }, (_, i) => 448 + 96 * i)
@@ -14,9 +14,10 @@ function gauge(n: number) {
 }
 export function useFit() {
   const [area, update] = useState({ w: 960, h: 640 })
-  type Phase = 'coarse' | 'fine' | 'ready'
-  const [pass, advance] = useState({ phase: 'coarse' as Phase, warm: false, round: 0 })
+  type Phase = 'waiting' | 'native' | 'coarse' | 'fine' | 'ready'
+  const [pass, advance] = useState({ phase: 'waiting' as Phase, warm: false, round: 0 })
   const { phase, warm, round } = pass
+  const measured = useRef(false)
   const candidate = useRef(initial())
   const lower = useRef({ w: 0, h: 0 })
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
@@ -24,7 +25,22 @@ export function useFit() {
   const cancel = () => {
     if (timer.current) clearTimeout(timer.current)
   }
+  // 2.3 的 Grid 按自身宽度分列，不能再用隐藏网格推算窗口宽度。
+  // 直接测量工具栏下方的容器，侧栏开合、缩放和恢复窗口都走同一条路径。
+  const onLayout = ({ width, height }: LayoutEvent) => {
+    const w = Math.round(width)
+    const h = Math.round(height)
+    if (!Number.isFinite(w) || !Number.isFinite(h) || w <= 0 || h <= 0) return
+    if (!measured.current) {
+      measured.current = true
+      cancel()
+      if (pending.current) clearTimeout(pending.current)
+      advance({ phase: 'native', warm: false, round: 0 })
+    }
+    if (area.w !== w || area.h !== h) update({ w, h })
+  }
   const schedule = () => {
+    if (measured.current) return
     cancel()
     timer.current = setTimeout(() => {
       if (phase === 'coarse') {
@@ -43,6 +59,11 @@ export function useFit() {
     schedule()
   }
   const resize = () => {
+    if (measured.current) {
+      // 手动适配时让宿主重新报告布局，即使窗口尺寸未变。
+      advance((last) => ({ ...last, round: last.round + 1 }))
+      return
+    }
     // 测量过程中也可能再次最大化。单独防抖，避免切换测量阶段时丢掉最后一次变化。
     if (pending.current) clearTimeout(pending.current)
     pending.current = setTimeout(() => {
@@ -58,10 +79,17 @@ export function useFit() {
     [],
   )
   useEffect(() => {
+    if (phase === 'waiting') {
+      timer.current = setTimeout(() => advance({ ...pass, phase: 'coarse' }), 120)
+    }
     // 宿主复用同名 ScrollArea 的上一帧滚动范围。先布局，再接收探测结果。
     if (warm) timer.current = setTimeout(() => advance({ ...pass, warm: false }), 40)
     return cancel
   }, [pass])
+  const bounds = { k: phase === 'native' && round ? 'bounds-' + round : 'bounds', onLayout }
+  if (phase === 'native' || phase === 'waiting') {
+    return { bounds, probes: null, area, sizing: phase === 'waiting', resize }
+  }
   const ws = phase === 'coarse' ? widths : Array.from({ length: 24 }, (_, i) => lower.current.w + 4 * i)
   const hs = phase === 'coarse' ? heights : Array.from({ length: 16 }, (_, i) => lower.current.h + 4 * i)
   const probes = (
@@ -109,5 +137,5 @@ export function useFit() {
         ))}
     </Box>
   )
-  return { probes, area, sizing: phase !== 'ready', resize }
+  return { bounds, probes, area, sizing: phase !== 'ready', resize }
 }
